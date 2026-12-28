@@ -61,14 +61,16 @@ interface ScheduleViewProps {
 
 const HOURS = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'];
 
-const CATEGORY_OPTIONS = [
-  { value: 'Meetings', label: 'Meetings' },
-  { value: 'Design meeting', label: 'Design meeting' },
-  { value: 'Development', label: 'Development' },
-  { value: 'Company meeting', label: 'Company meeting' },
-  { value: 'Mentoring', label: 'Mentoring' },
-  { value: 'Operations', label: 'Operations' },
+const DEFAULT_CATEGORIES = [
+  'Meetings',
+  'Design meeting',
+  'Development',
+  'Company meeting',
+  'Mentoring',
+  'Operations',
 ];
+
+const CUSTOM_CATEGORIES_KEY = 'flow_custom_categories_v1';
 
 export const ScheduleView: React.FC<ScheduleViewProps> = ({
   profile,
@@ -102,6 +104,33 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
   });
   const [linkInput, setLinkInput] = useState('');
   const [showLinkAdder, setShowLinkAdder] = useState(false);
+  const [savedCategories, setSavedCategories] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(`${CUSTOM_CATEGORIES_KEY}:${profile.uid}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((c): c is string => typeof c === 'string' && c.trim().length > 0).slice(0, 20);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
+
+  const categorySuggestions = useMemo(() => {
+    const merged = new Set<string>(DEFAULT_CATEGORIES);
+    for (const c of savedCategories) {
+      const trimmed = c.trim();
+      if (trimmed) merged.add(trimmed);
+    }
+    for (const t of tasks) {
+      const trimmed = t.category?.trim();
+      if (trimmed && merged.size < 20) merged.add(trimmed);
+    }
+    return Array.from(merged);
+  }, [savedCategories, tasks]);
 
   // Planning step state
   const [selectedDivision, setSelectedDivision] = useState(
@@ -320,6 +349,20 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     if (!check.valid) {
       setFormErrors(check.errors);
       return;
+    }
+    const trimmedCat = draft.category.trim();
+    if (
+      trimmedCat &&
+      !DEFAULT_CATEGORIES.some((c) => c.toLowerCase() === trimmedCat.toLowerCase()) &&
+      !savedCategories.some((c) => c.toLowerCase() === trimmedCat.toLowerCase())
+    ) {
+      const nextSaved = [trimmedCat, ...savedCategories].slice(0, 20);
+      setSavedCategories(nextSaved);
+      try {
+        localStorage.setItem(`${CUSTOM_CATEGORIES_KEY}:${profile.uid}`, JSON.stringify(nextSaved));
+      } catch {
+        // ignore storage errors
+      }
     }
     setFormErrors({});
     setDeadline(`${draft.date}T17:00`);
@@ -851,16 +894,49 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Category
+                  <label htmlFor="task-category" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Category <span className="text-[#435DF9]">*</span>
                   </label>
-                  <CustomSelectDropdown
-                    ariaLabel="Select category"
-                    value={draft.category}
-                    options={CATEGORY_OPTIONS}
-                    onChange={(val) => setDraft((p) => ({ ...p, category: val }))}
-                    triggerClassName="w-full h-12 px-4 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-900 hover:border-[#435DF9]"
-                  />
+                  <div className="relative">
+                    <input
+                      id="task-category"
+                      type="text"
+                      maxLength={60}
+                      value={draft.category}
+                      onChange={(e) => setDraft((p) => ({ ...p, category: e.target.value }))}
+                      placeholder="Type any category (e.g. Client Call, Sprint)..."
+                      className="w-full h-12 pl-4 pr-10 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-[#435DF9]"
+                    />
+                    {draft.category.length > 0 && (
+                      <button
+                        type="button"
+                        aria-label="Clear category"
+                        onClick={() => setDraft((p) => ({ ...p, category: '' }))}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full hover:bg-slate-200/70 flex items-center justify-center text-slate-400 hover:text-slate-700"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    {categorySuggestions.map((cat) => {
+                      const active = draft.category.trim().toLowerCase() === cat.toLowerCase();
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setDraft((p) => ({ ...p, category: cat }))}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors shrink-0 ${
+                            active
+                              ? 'bg-[#435DF9] text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-[#EEF1FF] hover:text-[#435DF9]'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      );
+                    })}
+                  </div>
                   {formErrors.category && (
                     <p className="text-xs text-slate-600 font-medium mt-1">{formErrors.category}</p>
                   )}

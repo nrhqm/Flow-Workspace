@@ -362,6 +362,9 @@ export function validateTaskForm(input: {
     errors.title = `Title cannot exceed ${FIELD_LIMITS.TASK_TITLE_MAX} characters.`;
   }
   if (!input.category.trim()) errors.category = 'Category is required.';
+  else if (input.category.trim().length > 60) {
+    errors.category = 'Category cannot exceed 60 characters.';
+  }
   if (!input.division.trim()) errors.division = 'Division is required.';
   if (!PATTERNS.DATE.test(input.date)) errors.date = 'Invalid date.';
   if (!PATTERNS.TIME.test(input.startTime)) errors.startTime = 'Invalid start time.';
