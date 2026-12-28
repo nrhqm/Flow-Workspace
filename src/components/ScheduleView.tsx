@@ -104,7 +104,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
   const [showLinkAdder, setShowLinkAdder] = useState(false);
 
   // Planning step state
-  const [selectedDivision, setSelectedDivision] = useState(divisions[0] || 'PFA MART');
+  const [selectedDivision, setSelectedDivision] = useState(
+    divisions[0] || profile.division || 'General'
+  );
   const [divisionDeleteMode, setDivisionDeleteMode] = useState(false);
   const divisionLongPressTimerRef = useRef<number | null>(null);
   const divisionDidLongPressRef = useRef(false);
@@ -202,7 +204,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       description: '',
       attachments: [],
     });
-    setSelectedDivision(divisions[0] || 'PFA MART');
+    setSelectedDivision(divisions[0] || profile.division || 'General');
     setDivisionDeleteMode(false);
     setAssignedMemberIds([profile.uid]);
     setDeadline(`${selectedDate}T17:00`);

@@ -99,7 +99,7 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
       }
     }
 
-    // Visual timer fallback for seeded demo voice notes without an audio blob
+    // Visual timer fallback when playback cannot start directly via HTMLAudioElement
     setPlaying(true);
     if (elapsed >= actualDuration) setElapsed(0);
     stopFallbackTimer();

@@ -21,7 +21,6 @@ interface AuthOnboardingProps {
   onGoogleLogin: () => Promise<void>;
   onEmailLogin: (email: string, password: string, botTrap?: string) => Promise<void>;
   onForgotPassword: (email: string) => Promise<string>;
-  onDemoEnter: () => void;
   onCompleteOnboarding: (data: {
     name: string;
     division: string;
@@ -39,7 +38,6 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   onGoogleLogin,
   onEmailLogin,
   onForgotPassword,
-  onDemoEnter,
   onCompleteOnboarding,
 }) => {
   // Login credentials
@@ -77,10 +75,6 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   const handleLoginFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (botTrap.trim()) {
-      return;
-    }
-    if (!email.trim() && !password.trim()) {
-      onDemoEnter();
       return;
     }
     await onEmailLogin(email.trim(), password, botTrap);
@@ -156,7 +150,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Martin Pratama"
+                    placeholder="e.g. Your full name"
                     className="w-full h-12 pl-10 pr-4 rounded-full bg-white border border-slate-300 text-sm text-slate-900 focus:border-[#435DF9]"
                   />
                 </div>
@@ -172,7 +166,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                   type="text"
                   value={division}
                   onChange={(e) => setDivision(e.target.value)}
-                  placeholder="e.g. PFA MART, FOOD COURT"
+                  placeholder="e.g. Operations, Product, Engineering"
                   className="w-full h-12 px-4 rounded-full bg-white border border-slate-300 text-sm text-slate-900 focus:border-[#435DF9]"
                 />
                 {errors.division && <p className="text-xs text-slate-600 font-medium mt-1">{errors.division}</p>}
@@ -189,7 +183,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                     type="text"
                     value={company}
                     onChange={(e) => setCompany(e.target.value)}
-                    placeholder="e.g. Flow Retail Group"
+                    placeholder="e.g. Your company or studio"
                     className="w-full h-12 pl-10 pr-4 rounded-full bg-white border border-slate-300 text-sm text-slate-900 focus:border-[#435DF9]"
                   />
                 </div>
@@ -561,11 +555,11 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
               type="button"
               onClick={() => {
                 setSupportOpen(false);
-                onDemoEnter();
+                void onGoogleLogin();
               }}
               className="w-full h-11 rounded-full bg-[#4D6BFF] hover:bg-[#3249D6] text-white text-sm font-semibold transition-colors"
             >
-              Preview Workspace
+              Sign in with Google
             </button>
           </div>
         </div>

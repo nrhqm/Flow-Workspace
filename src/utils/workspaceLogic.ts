@@ -25,6 +25,15 @@ export const MONTH_NAMES = [
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
+export const DEFAULT_DIVISIONS = ['General', 'Operations', 'Product', 'Engineering', 'Design'];
+
+export function getTodayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+}
+
 export const RETENTION_DAYS = 60;
 export const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
 

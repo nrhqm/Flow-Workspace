@@ -48,25 +48,13 @@ import type {
   WorkspaceTask,
 } from './types/workspace';
 import {
-  AVATAR_MARTIN,
-  createSeedChats,
-  createSeedConnectedUids,
-  createSeedContactRequests,
-  createSeedContacts,
-  createSeedDirectory,
-  createSeedNotes,
-  createSeedTasks,
-  DEFAULT_DIVISIONS,
-  getTodayIso,
-  isSeedChatId,
-  isSeedTaskId,
-} from './data/seedData';
-import {
   applyAddCommunityMember,
   applyCommunityMemberAction,
   applyLeaveCommunity,
   canDeleteTask,
   computeExpiryIso,
+  DEFAULT_DIVISIONS,
+  getTodayIso,
   makeContactRequestId,
   makeDirectChatId,
   makeId,
@@ -88,7 +76,6 @@ import { MessagesView } from './components/MessagesView';
 import { ProfileView } from './components/ProfileView';
 import { TaskDetailModal } from './components/TaskDetailModal';
 
-const DEMO_UID = 'demo_martin_uid';
 const appRateLimiter = new ActionRateLimiter();
 
 function toIsoString(val: unknown, fallback: string = new Date().toISOString()): string {
@@ -109,38 +96,13 @@ function sanitizeOptional<T extends Record<string, unknown>>(obj: T): Partial<T>
   return clean;
 }
 
-function createDefaultDemoProfile(): UserProfile {
-  const nowIso = new Date().toISOString();
-  return {
-    uid: DEMO_UID,
-    name: 'Martin Pratama',
-    division: 'PFA MART',
-    company: 'Flow Retail Group',
-    phone: '+62 812-8890-1120',
-    email: 'martin@flowworkspace.id',
-    jobTitle: 'Product Operations Lead',
-    photoUrl: AVATAR_MARTIN,
-    onboardingCompleted: true,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
-}
-
 function FlowWorkspaceApp() {
-  const autostartDemo = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('autostart') === '1';
-  }, []);
-
-  const [authReady, setAuthReady] = useState(autostartDemo);
+  const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [isDemoMode, setIsDemoMode] = useState(autostartDemo);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [profile, setProfile] = useState<UserProfile | null>(
-    autostartDemo ? createDefaultDemoProfile() : null
-  );
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
 
   const [activeView, setActiveView] = useState<AppView>('schedule');
@@ -161,28 +123,14 @@ function FlowWorkspaceApp() {
     return DEFAULT_DIVISIONS;
   });
 
-  const [directory, setDirectory] = useState<DirectoryMember[]>(() =>
-    createSeedDirectory(DEMO_UID, createDefaultDemoProfile())
-  );
-  const [contacts, setContacts] = useState<PersonalContact[]>(() => createSeedContacts(DEMO_UID));
-  const [connectedUids, setConnectedUids] = useState<string[]>(() => createSeedConnectedUids());
-  const [contactRequests, setContactRequests] = useState<ContactRequest[]>(() =>
-    createSeedContactRequests(DEMO_UID)
-  );
-  const [tasks, setTasks] = useState<WorkspaceTask[]>(() =>
-    pruneExpiredTasks(createSeedTasks(DEMO_UID))
-  );
-  const [notesByTask, setNotesByTask] = useState<Record<string, TaskNote[]>>(() =>
-    createSeedNotes()
-  );
-
-  const initialChats = useMemo(() => createSeedChats(DEMO_UID), []);
-  const [threads, setThreads] = useState<ChatThread[]>(() =>
-    pruneExpiredThreads(initialChats.threads)
-  );
-  const [messagesByChat, setMessagesByChat] = useState<Record<string, ChatMessage[]>>(
-    initialChats.messagesByChat
-  );
+  const [directory, setDirectory] = useState<DirectoryMember[]>([]);
+  const [contacts, setContacts] = useState<PersonalContact[]>([]);
+  const [connectedUids, setConnectedUids] = useState<string[]>([]);
+  const [contactRequests, setContactRequests] = useState<ContactRequest[]>([]);
+  const [tasks, setTasks] = useState<WorkspaceTask[]>([]);
+  const [notesByTask, setNotesByTask] = useState<Record<string, TaskNote[]>>({});
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [messagesByChat, setMessagesByChat] = useState<Record<string, ChatMessage[]>>({});
 
   const [selectedTaskDetailId, setSelectedTaskDetailId] = useState<string | null>(null);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -290,7 +238,6 @@ function FlowWorkspaceApp() {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
-        setIsDemoMode(false);
         const userRef = doc(db, 'users', user.uid);
         try {
           const snap = await getDoc(userRef);
@@ -310,7 +257,7 @@ function FlowWorkspaceApp() {
         } catch (err) {
           handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
         }
-      } else if (!autostartDemo) {
+      } else {
         setProfile(null);
         setNeedsOnboarding(false);
         setTasks([]);
@@ -325,12 +272,28 @@ function FlowWorkspaceApp() {
       setAuthReady(true);
     });
     return unsub;
-  }, [autostartDemo]);
+  }, []);
+
+  // Ensure the signed-in user's own division is selectable in schedule planning
+  useEffect(() => {
+    const userDiv = profile?.division?.trim();
+    if (!userDiv) return;
+    setDivisions((prev) => {
+      if (prev.includes(userDiv)) return prev;
+      const next = [userDiv, ...prev];
+      try {
+        window.localStorage.setItem('flow_workspace_divisions_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, [profile?.division]);
 
   // Subscribe to Firestore collections when signed in and onboarding complete
   const activeUid = firebaseUser?.uid || null;
   useEffect(() => {
-    if (!authReady || !activeUid || needsOnboarding || isDemoMode) return;
+    if (!authReady || !activeUid || needsOnboarding) return;
 
     const tasksQuery = query(
       collection(db, 'tasks'),
@@ -462,11 +425,11 @@ function FlowWorkspaceApp() {
       unsubRequests();
       unsubContacts();
     };
-  }, [authReady, activeUid, needsOnboarding, isDemoMode]);
+  }, [authReady, activeUid, needsOnboarding]);
 
   // Real-time online presence heartbeat across devices
   useEffect(() => {
-    if (!authReady || !activeUid || needsOnboarding || isDemoMode) return;
+    if (!authReady || !activeUid || needsOnboarding) return;
 
     const markPresence = (online: boolean) => {
       const nowLabel = online
@@ -493,12 +456,11 @@ function FlowWorkspaceApp() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [authReady, activeUid, needsOnboarding, isDemoMode]);
+  }, [authReady, activeUid, needsOnboarding]);
 
   // Real-time messages subcollection listener for currently open chat room
   useEffect(() => {
-    if (!authReady || !activeUid || needsOnboarding || isDemoMode || !activeChatId) return;
-    if (isSeedChatId(activeChatId)) return;
+    if (!authReady || !activeUid || needsOnboarding || !activeChatId) return;
 
     const msgsQuery = query(collection(db, 'chats', activeChatId, 'messages'), limit(150));
     const unsub = onSnapshot(
@@ -545,16 +507,16 @@ function FlowWorkspaceApp() {
     );
 
     return unsub;
-  }, [authReady, activeUid, needsOnboarding, isDemoMode, activeChatId]);
+  }, [authReady, activeUid, needsOnboarding, activeChatId]);
 
   // Real-time task notes subcollection listener for open task detail & visible date tasks
   const syncedNoteTaskIds = useMemo(() => {
     const ids = new Set<string>();
-    if (selectedTaskDetailId && !isSeedTaskId(selectedTaskDetailId)) {
+    if (selectedTaskDetailId) {
       ids.add(selectedTaskDetailId);
     }
     for (const task of tasks) {
-      if (task.date === selectedDate && !isSeedTaskId(task.id) && ids.size < 15) {
+      if (task.date === selectedDate && ids.size < 15) {
         ids.add(task.id);
       }
     }
@@ -562,7 +524,7 @@ function FlowWorkspaceApp() {
   }, [selectedTaskDetailId, tasks, selectedDate]);
 
   useEffect(() => {
-    if (!authReady || !activeUid || needsOnboarding || isDemoMode || syncedNoteTaskIds.length === 0) {
+    if (!authReady || !activeUid || needsOnboarding || syncedNoteTaskIds.length === 0) {
       return;
     }
     const unsubs: Unsubscribe[] = syncedNoteTaskIds.map((taskId) => {
@@ -593,7 +555,7 @@ function FlowWorkspaceApp() {
     return () => {
       for (const unsub of unsubs) unsub();
     };
-  }, [authReady, activeUid, needsOnboarding, isDemoMode, syncedNoteTaskIds]);
+  }, [authReady, activeUid, needsOnboarding, syncedNoteTaskIds]);
 
   const handleGoogleLogin = async () => {
     const limitCheck = appRateLimiter.checkAndRecord('auth_google', 6, 60_000);
@@ -632,7 +594,7 @@ function FlowWorkspaceApp() {
           ? 'Google sign-in window was closed before completing. Please try again.'
           : code === 'auth/unauthorized-domain'
             ? 'This domain is not yet authorized in Firebase Auth settings. Check Firebase Console.'
-            : 'Google sign-in could not complete right now. Please try again or tap Login to preview.'
+            : 'Google sign-in could not complete right now. Please check your connection and try again.'
       );
     } finally {
       setAuthLoading(false);
@@ -651,22 +613,14 @@ function FlowWorkspaceApp() {
 
     setAuthError(null);
     if (!email || !password) {
-      handleEnterDemoMode();
+      setAuthError('Please enter your email and password, or tap the Google button to sign in.');
       return;
     }
     setAuthLoading(true);
     try {
       await signInWithEmailAndPassword(auth, email, password);
-    } catch (error) {
-      const code = (error as { code?: string })?.code || '';
-      if (
-        (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') &&
-        email.toLowerCase() === 'martin@flowworkspace.id'
-      ) {
-        handleEnterDemoMode();
-      } else {
-        setAuthError('Invalid email or password. Use Google Sign-In or leave empty to preview.');
-      }
+    } catch {
+      setAuthError('Invalid email or password. Please check your credentials or sign in with Google.');
     } finally {
       setAuthLoading(false);
     }
@@ -686,31 +640,14 @@ function FlowWorkspaceApp() {
     }
   };
 
-  const handleEnterDemoMode = () => {
-    const demoProf = createDefaultDemoProfile();
-    setIsDemoMode(true);
-    setProfile(demoProf);
-    setNeedsOnboarding(false);
-    setDirectory(createSeedDirectory(DEMO_UID, demoProf));
-    setContacts(createSeedContacts(DEMO_UID));
-    setConnectedUids(createSeedConnectedUids());
-    setContactRequests(createSeedContactRequests(DEMO_UID));
-    setTasks(pruneExpiredTasks(createSeedTasks(DEMO_UID)));
-    setNotesByTask(createSeedNotes());
-    const seededChats = createSeedChats(DEMO_UID);
-    setThreads(seededChats.threads);
-    setMessagesByChat(seededChats.messagesByChat);
-    navHistoryRef.current = ['schedule'];
-    setActiveView('schedule');
-  };
-
   const handleCompleteOnboarding = async (data: {
     name: string;
     division: string;
     company: string;
     phone: string;
   }) => {
-    const uid = firebaseUser?.uid || DEMO_UID;
+    if (!firebaseUser) return;
+    const uid = firebaseUser.uid;
     const nowIso = new Date().toISOString();
     const newProfile: UserProfile = {
       uid,
@@ -718,39 +655,35 @@ function FlowWorkspaceApp() {
       division: data.division,
       company: data.company,
       phone: data.phone,
-      email: firebaseUser?.email || 'user@flowworkspace.id',
+      email: firebaseUser.email || '',
       jobTitle: 'Workspace Member',
-      photoUrl: firebaseUser?.photoURL || AVATAR_MARTIN,
+      photoUrl: firebaseUser.photoURL || '',
       onboardingCompleted: true,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
 
-    if (firebaseUser && !isDemoMode) {
-      try {
-        const batch = writeBatch(db);
-        batch.set(doc(db, 'users', uid), {
-          ...newProfile,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        batch.set(doc(db, 'directory', uid), {
-          uid,
-          name: newProfile.name,
-          division: newProfile.division,
-          company: newProfile.company,
-          jobTitle: newProfile.jobTitle,
-          photoUrl: newProfile.photoUrl,
-          online: true,
-          lastSeen: 'Online',
-          updatedAt: serverTimestamp(),
-        });
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
-      }
-    } else {
-      setDirectory(createSeedDirectory(uid, newProfile));
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'users', uid), {
+        ...newProfile,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'directory', uid), {
+        uid,
+        name: newProfile.name,
+        division: newProfile.division,
+        company: newProfile.company,
+        jobTitle: newProfile.jobTitle,
+        photoUrl: newProfile.photoUrl,
+        online: true,
+        lastSeen: 'Online',
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
     }
 
     setProfile(newProfile);
@@ -760,7 +693,7 @@ function FlowWorkspaceApp() {
   };
 
   const handleUpdateProfile = async (patch: Partial<UserProfile>) => {
-    if (!profile) return;
+    if (!profile || !firebaseUser) return;
     const updated: UserProfile = {
       ...profile,
       ...patch,
@@ -783,29 +716,27 @@ function FlowWorkspaceApp() {
       )
     );
 
-    if (firebaseUser && !isDemoMode) {
-      try {
-        const batch = writeBatch(db);
-        batch.update(doc(db, 'users', updated.uid), {
-          ...patch,
-          updatedAt: serverTimestamp(),
-        });
-        batch.update(doc(db, 'directory', updated.uid), {
-          name: updated.name,
-          division: updated.division,
-          company: updated.company,
-          photoUrl: updated.photoUrl,
-          updatedAt: serverTimestamp(),
-        });
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${updated.uid}`);
-      }
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', updated.uid), {
+        ...patch,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'directory', updated.uid), {
+        name: updated.name,
+        division: updated.division,
+        company: updated.company,
+        photoUrl: updated.photoUrl,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${updated.uid}`);
     }
   };
 
   const handleLogout = async () => {
-    if (firebaseUser && !isDemoMode) {
+    if (firebaseUser) {
       void updateDoc(doc(db, 'directory', firebaseUser.uid), {
         online: false,
         lastSeen: 'Offline',
@@ -813,7 +744,6 @@ function FlowWorkspaceApp() {
       }).catch(() => {});
       await signOut(auth);
     }
-    setIsDemoMode(false);
     setProfile(null);
     setNeedsOnboarding(false);
     setSelectedTaskDetailId(null);
@@ -875,7 +805,7 @@ function FlowWorkspaceApp() {
 
         setTasks((prev) => [newTask, ...prev]);
 
-        if (firebaseUser && !isDemoMode) {
+        if (firebaseUser) {
           try {
             await setDoc(doc(db, 'tasks', id), {
               ...newTask,
@@ -900,7 +830,7 @@ function FlowWorkspaceApp() {
           prev.map((t) => (t.id === taskId ? { ...t, status, updatedAt: nowIso } : t))
         );
 
-        if (firebaseUser && !isDemoMode && !isSeedTaskId(taskId)) {
+        if (firebaseUser) {
           try {
             await updateDoc(doc(db, 'tasks', taskId), {
               status,
@@ -926,7 +856,7 @@ function FlowWorkspaceApp() {
         setTasks((prev) => prev.filter((t) => t.id !== taskId));
         if (selectedTaskDetailId === taskId) setSelectedTaskDetailId(null);
 
-        if (firebaseUser && !isDemoMode && !isSeedTaskId(taskId)) {
+        if (firebaseUser) {
           try {
             await deleteDoc(doc(db, 'tasks', taskId));
           } catch (err) {
@@ -967,7 +897,7 @@ function FlowWorkspaceApp() {
       [payload.taskId]: [...(prev[payload.taskId] || []), note],
     }));
 
-    if (firebaseUser && !isDemoMode && !isSeedTaskId(payload.taskId)) {
+    if (firebaseUser) {
       try {
         await setDoc(doc(db, 'tasks', payload.taskId, 'notes', id), {
           ...sanitizeOptional(note as unknown as Record<string, unknown>),
@@ -980,7 +910,7 @@ function FlowWorkspaceApp() {
   };
 
   const handleStartDirectChat = async (member: DirectoryMember): Promise<string> => {
-    if (!profile) return '';
+    if (!profile || !firebaseUser) return '';
     const deterministicId = makeDirectChatId(profile.uid, member.uid);
 
     return runWithOpLock(
@@ -1022,33 +952,28 @@ function FlowWorkspaceApp() {
           expiresAt: computeExpiryIso(),
         };
 
-        if (firebaseUser && !isDemoMode) {
-          try {
-            const chatRef = doc(db, 'chats', deterministicId);
-            await runTransaction(db, async (tx) => {
-              const snap = await tx.get(chatRef);
-              if (snap.exists()) {
-                const current = snap.data() as ChatThread;
-                if (current.archivedBy?.includes(profile.uid)) {
-                  tx.update(chatRef, {
-                    archivedBy: toggleUserInList(current.archivedBy, profile.uid),
-                    updatedAt: serverTimestamp(),
-                  });
-                }
-              } else {
-                tx.set(chatRef, {
-                  ...newThread,
-                  createdAt: serverTimestamp(),
+        try {
+          const chatRef = doc(db, 'chats', deterministicId);
+          await runTransaction(db, async (tx) => {
+            const snap = await tx.get(chatRef);
+            if (snap.exists()) {
+              const current = snap.data() as ChatThread;
+              if (current.archivedBy?.includes(profile.uid)) {
+                tx.update(chatRef, {
+                  archivedBy: toggleUserInList(current.archivedBy, profile.uid),
                   updatedAt: serverTimestamp(),
                 });
               }
-            });
-          } catch (err) {
-            handleFirestoreError(err, OperationType.CREATE, `chats/${deterministicId}`);
-          }
-        } else {
-          setThreads((prev) => [newThread, ...prev]);
-          setMessagesByChat((prev) => ({ ...prev, [deterministicId]: [] }));
+            } else {
+              tx.set(chatRef, {
+                ...newThread,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, `chats/${deterministicId}`);
         }
 
         return deterministicId;
@@ -1058,7 +983,7 @@ function FlowWorkspaceApp() {
   };
 
   const handleSendContactRequest = async (targetUid: string) => {
-    if (!profile || targetUid === profile.uid || connectedUids.includes(targetUid)) return;
+    if (!profile || !firebaseUser || targetUid === profile.uid || connectedUids.includes(targetUid)) return;
     const limitCheck = appRateLimiter.checkAndRecord(`req:${profile.uid}`, 10, 60_000);
     if (!limitCheck.allowed) return;
 
@@ -1066,62 +991,43 @@ function FlowWorkspaceApp() {
     await runWithOpLock(
       `send_req:${reqId}`,
       async () => {
-        if (firebaseUser && !isDemoMode) {
-          try {
-            const reqRef = doc(db, 'contactRequests', reqId);
-            await runTransaction(db, async (tx) => {
-              const snap = await tx.get(reqRef);
-              if (!snap.exists()) {
-                const participantIds = [profile.uid, targetUid].sort();
-                tx.set(reqRef, {
-                  id: reqId,
-                  fromUid: profile.uid,
-                  toUid: targetUid,
-                  participantIds,
-                  status: 'pending',
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                });
-                return;
-              }
-              const data = snap.data() as ContactRequest;
-              if (data.status === 'declined') {
-                tx.update(reqRef, {
-                  fromUid: profile.uid,
-                  toUid: targetUid,
-                  status: 'pending',
-                  updatedAt: serverTimestamp(),
-                });
-              }
-            });
-          } catch (err) {
-            handleFirestoreError(err, OperationType.WRITE, `contactRequests/${reqId}`);
-          }
-          return;
+        try {
+          const reqRef = doc(db, 'contactRequests', reqId);
+          await runTransaction(db, async (tx) => {
+            const snap = await tx.get(reqRef);
+            if (!snap.exists()) {
+              const participantIds = [profile.uid, targetUid].sort();
+              tx.set(reqRef, {
+                id: reqId,
+                fromUid: profile.uid,
+                toUid: targetUid,
+                participantIds,
+                status: 'pending',
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              return;
+            }
+            const data = snap.data() as ContactRequest;
+            if (data.status === 'declined') {
+              tx.update(reqRef, {
+                fromUid: profile.uid,
+                toUid: targetUid,
+                status: 'pending',
+                updatedAt: serverTimestamp(),
+              });
+            }
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `contactRequests/${reqId}`);
         }
-
-        const alreadyPending = contactRequests.some(
-          (r) => r.status === 'pending' && r.fromUid === profile.uid && r.toUid === targetUid
-        );
-        if (alreadyPending) return;
-        const newReq: ContactRequest = {
-          id: reqId,
-          fromUid: profile.uid,
-          toUid: targetUid,
-          status: 'pending',
-          createdAt: new Date().toISOString(),
-        };
-        setContactRequests((prev) => [
-          newReq,
-          ...prev.filter((r) => r.id !== reqId),
-        ]);
       },
       undefined
     );
   };
 
   const handleRespondContactRequest = async (requestId: string, accept: boolean) => {
-    if (!profile) return;
+    if (!profile || !firebaseUser) return;
 
     await runWithOpLock(
       `respond_req:${requestId}`,
@@ -1133,34 +1039,21 @@ function FlowWorkspaceApp() {
             : localReq.fromUid
           : '';
 
-        if (firebaseUser && !isDemoMode) {
-          try {
-            const reqRef = doc(db, 'contactRequests', requestId);
-            await runTransaction(db, async (tx) => {
-              const snap = await tx.get(reqRef);
-              if (!snap.exists()) return;
-              const current = snap.data() as ContactRequest;
-              if (current.status !== 'pending' || current.toUid !== profile.uid) return;
-              resolvedOtherUid = current.fromUid;
-              tx.update(reqRef, {
-                status: accept ? 'accepted' : 'declined',
-                updatedAt: serverTimestamp(),
-              });
+        try {
+          const reqRef = doc(db, 'contactRequests', requestId);
+          await runTransaction(db, async (tx) => {
+            const snap = await tx.get(reqRef);
+            if (!snap.exists()) return;
+            const current = snap.data() as ContactRequest;
+            if (current.status !== 'pending' || current.toUid !== profile.uid) return;
+            resolvedOtherUid = current.fromUid;
+            tx.update(reqRef, {
+              status: accept ? 'accepted' : 'declined',
+              updatedAt: serverTimestamp(),
             });
-          } catch (err) {
-            handleFirestoreError(err, OperationType.UPDATE, `contactRequests/${requestId}`);
-          }
-        } else if (localReq) {
-          setContactRequests((prev) =>
-            prev.map((r) =>
-              r.id === requestId ? { ...r, status: accept ? 'accepted' : 'declined' } : r
-            )
-          );
-          if (accept && resolvedOtherUid) {
-            setConnectedUids((prev) =>
-              prev.includes(resolvedOtherUid) ? prev : [...prev, resolvedOtherUid]
-            );
-          }
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `contactRequests/${requestId}`);
         }
 
         if (accept && resolvedOtherUid) {
@@ -1180,7 +1073,7 @@ function FlowWorkspaceApp() {
     photoUrl: string;
     memberIds: string[];
   }): Promise<string> => {
-    if (!profile) return '';
+    if (!profile || !firebaseUser) return '';
     const limitCheck = appRateLimiter.checkAndRecord(`comm:${profile.uid}`, 8, 60_000);
     if (!limitCheck.allowed) return '';
 
@@ -1226,28 +1119,20 @@ function FlowWorkspaceApp() {
           expiresAt: computeExpiryIso(),
         };
 
-        if (firebaseUser && !isDemoMode) {
-          try {
-            const batch = writeBatch(db);
-            batch.set(doc(db, 'chats', id), {
-              ...newThread,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            batch.set(doc(db, 'chats', id, 'messages', welcomeId), {
-              ...welcomeMessage,
-              createdAt: serverTimestamp(),
-            });
-            await batch.commit();
-          } catch (err) {
-            handleFirestoreError(err, OperationType.CREATE, `chats/${id}`);
-          }
-        } else {
-          setThreads((prev) => [newThread, ...prev]);
-          setMessagesByChat((prev) => ({
-            ...prev,
-            [id]: [welcomeMessage],
-          }));
+        try {
+          const batch = writeBatch(db);
+          batch.set(doc(db, 'chats', id), {
+            ...newThread,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'chats', id, 'messages', welcomeId), {
+            ...welcomeMessage,
+            createdAt: serverTimestamp(),
+          });
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, `chats/${id}`);
         }
 
         return id;
@@ -1311,7 +1196,7 @@ function FlowWorkspaceApp() {
       )
     );
 
-    if (firebaseUser && !isDemoMode && !isSeedChatId(payload.chatId)) {
+    if (firebaseUser) {
       try {
         const batch = writeBatch(db);
         batch.set(doc(db, 'chats', payload.chatId, 'messages', msgId), {
@@ -1345,7 +1230,7 @@ function FlowWorkspaceApp() {
               : t
           )
         );
-        if (firebaseUser && !isDemoMode && !isSeedChatId(chatId)) {
+        if (firebaseUser) {
           try {
             const chatRef = doc(db, 'chats', chatId);
             await runTransaction(db, async (tx) => {
@@ -1376,7 +1261,7 @@ function FlowWorkspaceApp() {
             t.id === chatId ? { ...t, mutedBy: toggleUserInList(t.mutedBy, profile.uid) } : t
           )
         );
-        if (firebaseUser && !isDemoMode && !isSeedChatId(chatId)) {
+        if (firebaseUser) {
           try {
             const chatRef = doc(db, 'chats', chatId);
             await runTransaction(db, async (tx) => {
@@ -1402,7 +1287,7 @@ function FlowWorkspaceApp() {
     const thread = threads.find((t) => t.id === chatId);
     setThreads((prev) => prev.filter((t) => t.id !== chatId));
 
-    if (firebaseUser && !isDemoMode && !isSeedChatId(chatId) && thread) {
+    if (firebaseUser && thread) {
       const canDeleteWhole =
         thread.creatorId === profile.uid || thread.adminIds.includes(profile.uid);
       if (canDeleteWhole) {
@@ -1422,109 +1307,76 @@ function FlowWorkspaceApp() {
     targetUid: string,
     action: 'make_admin' | 'make_member' | 'kick'
   ): Promise<{ ok: boolean; error?: string }> => {
-    if (!profile) return { ok: false, error: 'User session not found.' };
+    if (!profile || !firebaseUser) return { ok: false, error: 'User session not found.' };
     const thread = threads.find((t) => t.id === chatId);
     if (!thread) return { ok: false, error: 'Community not found.' };
 
     return runWithOpLock(
       `member_action:${chatId}:${targetUid}`,
       async () => {
-        if (firebaseUser && !isDemoMode && !isSeedChatId(chatId)) {
-          try {
-            let txResult: { ok: boolean; error?: string } = { ok: true };
-            const chatRef = doc(db, 'chats', chatId);
-            await runTransaction(db, async (tx) => {
-              const snap = await tx.get(chatRef);
-              if (!snap.exists()) {
-                txResult = { ok: false, error: 'Community not found.' };
-                return;
-              }
-              const latest = snap.data() as ChatThread;
-              const result = applyCommunityMemberAction(latest, profile.uid, targetUid, action);
-              if (!result.ok) {
-                txResult = { ok: false, error: result.error };
-                return;
-              }
-              tx.update(chatRef, {
-                memberIds: result.nextMemberIds,
-                adminIds: result.nextAdminIds,
-                updatedAt: serverTimestamp(),
-              });
+        try {
+          let txResult: { ok: boolean; error?: string } = { ok: true };
+          const chatRef = doc(db, 'chats', chatId);
+          await runTransaction(db, async (tx) => {
+            const snap = await tx.get(chatRef);
+            if (!snap.exists()) {
+              txResult = { ok: false, error: 'Community not found.' };
+              return;
+            }
+            const latest = snap.data() as ChatThread;
+            const result = applyCommunityMemberAction(latest, profile.uid, targetUid, action);
+            if (!result.ok) {
+              txResult = { ok: false, error: result.error };
+              return;
+            }
+            tx.update(chatRef, {
+              memberIds: result.nextMemberIds,
+              adminIds: result.nextAdminIds,
+              updatedAt: serverTimestamp(),
             });
-            return txResult;
-          } catch (err) {
-            handleFirestoreError(err, OperationType.UPDATE, `chats/${chatId}`);
-          }
+          });
+          return txResult;
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `chats/${chatId}`);
         }
-
-        const result = applyCommunityMemberAction(thread, profile.uid, targetUid, action);
-        if (!result.ok) return { ok: false, error: result.error };
-
-        setThreads((prev) =>
-          prev.map((t) =>
-            t.id === chatId
-              ? { ...t, memberIds: result.nextMemberIds, adminIds: result.nextAdminIds }
-              : t
-          )
-        );
-        return { ok: true };
       },
       { ok: false, error: 'Please wait for the previous update to finish.' }
     );
   };
 
   const handleLeaveCommunity = async (chatId: string): Promise<{ ok: boolean; error?: string }> => {
-    if (!profile) return { ok: false, error: 'User session not found.' };
+    if (!profile || !firebaseUser) return { ok: false, error: 'User session not found.' };
     const thread = threads.find((t) => t.id === chatId);
     if (!thread) return { ok: false, error: 'Community not found.' };
 
     return runWithOpLock(
       `leave:${chatId}`,
       async () => {
-        if (firebaseUser && !isDemoMode && !isSeedChatId(chatId)) {
-          try {
-            let txResult: { ok: boolean; error?: string } = { ok: true };
-            const chatRef = doc(db, 'chats', chatId);
-            await runTransaction(db, async (tx) => {
-              const snap = await tx.get(chatRef);
-              if (!snap.exists()) {
-                txResult = { ok: false, error: 'Community not found.' };
-                return;
-              }
-              const latest = snap.data() as ChatThread;
-              const result = applyLeaveCommunity(latest, profile.uid);
-              if (!result.ok) {
-                txResult = { ok: false, error: result.error };
-                return;
-              }
-              tx.update(chatRef, {
-                leftMemberIds: result.nextLeftMemberIds,
-                adminIds: result.nextAdminIds,
-                updatedAt: serverTimestamp(),
-              });
+        try {
+          let txResult: { ok: boolean; error?: string } = { ok: true };
+          const chatRef = doc(db, 'chats', chatId);
+          await runTransaction(db, async (tx) => {
+            const snap = await tx.get(chatRef);
+            if (!snap.exists()) {
+              txResult = { ok: false, error: 'Community not found.' };
+              return;
+            }
+            const latest = snap.data() as ChatThread;
+            const result = applyLeaveCommunity(latest, profile.uid);
+            if (!result.ok) {
+              txResult = { ok: false, error: result.error };
+              return;
+            }
+            tx.update(chatRef, {
+              leftMemberIds: result.nextLeftMemberIds,
+              adminIds: result.nextAdminIds,
+              updatedAt: serverTimestamp(),
             });
-            return txResult;
-          } catch (err) {
-            handleFirestoreError(err, OperationType.UPDATE, `chats/${chatId}`);
-          }
+          });
+          return txResult;
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `chats/${chatId}`);
         }
-
-        const result = applyLeaveCommunity(thread, profile.uid);
-        if (!result.ok) return { ok: false, error: result.error };
-
-        setThreads((prev) =>
-          prev.map((t) =>
-            t.id === chatId
-              ? {
-                  ...t,
-                  memberIds: result.nextMemberIds,
-                  leftMemberIds: result.nextLeftMemberIds,
-                  adminIds: result.nextAdminIds,
-                }
-              : t
-          )
-        );
-        return { ok: true };
       },
       { ok: false, error: 'Please wait for the previous update to finish.' }
     );
@@ -1534,56 +1386,38 @@ function FlowWorkspaceApp() {
     chatId: string,
     targetUid: string
   ): Promise<{ ok: boolean; error?: string }> => {
-    if (!profile) return { ok: false, error: 'User session not found.' };
+    if (!profile || !firebaseUser) return { ok: false, error: 'User session not found.' };
     const thread = threads.find((t) => t.id === chatId);
     if (!thread) return { ok: false, error: 'Community not found.' };
 
     return runWithOpLock(
       `add_member:${chatId}:${targetUid}`,
       async () => {
-        if (firebaseUser && !isDemoMode && !isSeedChatId(chatId)) {
-          try {
-            let txResult: { ok: boolean; error?: string } = { ok: true };
-            const chatRef = doc(db, 'chats', chatId);
-            await runTransaction(db, async (tx) => {
-              const snap = await tx.get(chatRef);
-              if (!snap.exists()) {
-                txResult = { ok: false, error: 'Community not found.' };
-                return;
-              }
-              const latest = snap.data() as ChatThread;
-              const result = applyAddCommunityMember(latest, profile.uid, targetUid);
-              if (!result.ok) {
-                txResult = { ok: false, error: result.error };
-                return;
-              }
-              tx.update(chatRef, {
-                memberIds: result.nextMemberIds,
-                leftMemberIds: result.nextLeftMemberIds,
-                updatedAt: serverTimestamp(),
-              });
+        try {
+          let txResult: { ok: boolean; error?: string } = { ok: true };
+          const chatRef = doc(db, 'chats', chatId);
+          await runTransaction(db, async (tx) => {
+            const snap = await tx.get(chatRef);
+            if (!snap.exists()) {
+              txResult = { ok: false, error: 'Community not found.' };
+              return;
+            }
+            const latest = snap.data() as ChatThread;
+            const result = applyAddCommunityMember(latest, profile.uid, targetUid);
+            if (!result.ok) {
+              txResult = { ok: false, error: result.error };
+              return;
+            }
+            tx.update(chatRef, {
+              memberIds: result.nextMemberIds,
+              leftMemberIds: result.nextLeftMemberIds,
+              updatedAt: serverTimestamp(),
             });
-            return txResult;
-          } catch (err) {
-            handleFirestoreError(err, OperationType.UPDATE, `chats/${chatId}`);
-          }
+          });
+          return txResult;
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `chats/${chatId}`);
         }
-
-        const result = applyAddCommunityMember(thread, profile.uid, targetUid);
-        if (!result.ok) return { ok: false, error: result.error };
-
-        setThreads((prev) =>
-          prev.map((t) =>
-            t.id === chatId
-              ? {
-                  ...t,
-                  memberIds: result.nextMemberIds,
-                  leftMemberIds: result.nextLeftMemberIds,
-                }
-              : t
-          )
-        );
-        return { ok: true };
       },
       { ok: false, error: 'Please wait for the previous update to finish.' }
     );
@@ -1597,8 +1431,6 @@ function FlowWorkspaceApp() {
       );
       if (
         firebaseUser &&
-        !isDemoMode &&
-        !isSeedChatId(chatId) &&
         target &&
         target.unreadCount > 0 &&
         target.lastMessageSenderId !== firebaseUser.uid
@@ -1609,7 +1441,7 @@ function FlowWorkspaceApp() {
         }).catch(() => {});
       }
     },
-    [threads, firebaseUser, isDemoMode]
+    [threads, firebaseUser]
   );
 
   const unreadMessagesCount = useMemo(
@@ -1645,7 +1477,6 @@ function FlowWorkspaceApp() {
         onGoogleLogin={handleGoogleLogin}
         onEmailLogin={handleEmailLogin}
         onForgotPassword={handleForgotPassword}
-        onDemoEnter={handleEnterDemoMode}
         onCompleteOnboarding={handleCompleteOnboarding}
       />
     );
@@ -1662,7 +1493,6 @@ function FlowWorkspaceApp() {
         onGoogleLogin={handleGoogleLogin}
         onEmailLogin={handleEmailLogin}
         onForgotPassword={handleForgotPassword}
-        onDemoEnter={handleEnterDemoMode}
         onCompleteOnboarding={handleCompleteOnboarding}
       />
     );

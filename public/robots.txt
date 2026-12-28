@@ -3,6 +3,5 @@ Allow: /
 Disallow: /api/
 Disallow: /admin/
 Disallow: /firebase-applet-config.json
-Disallow: /*?*autostart=
 Disallow: /.git/
 Disallow: /.env
