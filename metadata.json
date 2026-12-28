@@ -1,0 +1,6 @@
+{
+  "name": "Flow Workspace",
+  "description": "Kolaborasi tim, jadwal harian, pelacakan tugas, aktivitas, dan obrolan komunitas terenkripsi dalam satu ruang kerja.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

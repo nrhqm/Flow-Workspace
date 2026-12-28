@@ -1,0 +1,472 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(arr, minLen, maxLen) {
+      return arr is list
+        && arr.size() >= minLen
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 128));
+    }
+
+    // Entity Validation Blueprints (synced verbatim with firebase-blueprint.json)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'name', 'division', 'phone', 'email', 'onboardingCompleted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'name', 'division', 'company', 'phone', 'email', 'jobTitle', 'photoUrl', 'onboardingCompleted', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isValidString(data.name, 1, 80)
+        && isValidString(data.division, 1, 80)
+        && (!('company' in data) || isValidString(data.company, 0, 100))
+        && isValidString(data.phone, 6, 24)
+        && data.phone.matches('^[0-9+\\-\\s()]+$')
+        && isValidString(data.email, 3, 160)
+        && (!('jobTitle' in data) || isValidString(data.jobTitle, 0, 80))
+        && (!('photoUrl' in data) || isValidString(data.photoUrl, 0, 200000))
+        && data.onboardingCompleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDirectoryMember(data) {
+      return data.keys().hasAll([
+          'uid', 'name', 'division', 'online', 'lastSeen', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'name', 'division', 'company', 'jobTitle', 'photoUrl', 'online', 'lastSeen', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isValidString(data.name, 1, 80)
+        && isValidString(data.division, 1, 80)
+        && (!('company' in data) || isValidString(data.company, 0, 100))
+        && (!('jobTitle' in data) || isValidString(data.jobTitle, 0, 80))
+        && (!('photoUrl' in data) || isValidString(data.photoUrl, 0, 200000))
+        && data.online is bool
+        && isValidString(data.lastSeen, 1, 64)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalContact(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'phone', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'phone', 'email', 'company', 'jobTitle', 'division', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidString(data.name, 1, 80)
+        && isValidString(data.phone, 6, 24)
+        && data.phone.matches('^[0-9+\\-\\s()]+$')
+        && (!('email' in data) || isValidString(data.email, 0, 160))
+        && (!('company' in data) || isValidString(data.company, 0, 100))
+        && (!('jobTitle' in data) || isValidString(data.jobTitle, 0, 80))
+        && (!('division' in data) || isValidString(data.division, 0, 80))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'category', 'division', 'date', 'startTime', 'endTime', 'status', 'creatorId', 'memberIds', 'createdAt', 'updatedAt', 'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'category', 'description', 'division', 'date', 'startTime', 'endTime', 'deadline', 'location', 'status', 'creatorId', 'memberIds', 'attachments', 'createdAt', 'updatedAt', 'expiresAt'
+        ])
+        && isValidId(data.id)
+        && isValidString(data.title, 1, 120)
+        && isValidString(data.category, 1, 60)
+        && (!('description' in data) || isValidString(data.description, 0, 1000))
+        && isValidString(data.division, 1, 60)
+        && isValidString(data.date, 10, 10)
+        && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidString(data.startTime, 5, 5)
+        && data.startTime.matches('^\\d{2}:\\d{2}$')
+        && isValidString(data.endTime, 5, 5)
+        && data.endTime.matches('^\\d{2}:\\d{2}$')
+        && (!('deadline' in data) || isValidString(data.deadline, 0, 64))
+        && (!('location' in data) || isValidString(data.location, 0, 120))
+        && data.status in ['open', 'on_hold', 'done']
+        && isValidId(data.creatorId)
+        && isValidStringList(data.memberIds, 1, 20)
+        && (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 10))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidString(data.expiresAt, 10, 40);
+    }
+
+    function isValidTaskNote(data) {
+      return data.keys().hasAll(['id', 'taskId', 'authorId', 'authorName', 'content', 'proofType', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'taskId', 'authorId', 'authorName', 'content', 'proofType', 'proofName', 'proofUrl', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.taskId)
+        && isValidId(data.authorId)
+        && data.authorId == request.auth.uid
+        && isValidString(data.authorName, 1, 80)
+        && isValidString(data.content, 1, 600)
+        && data.proofType in ['none', 'photo', 'document']
+        && (!('proofName' in data) || isValidString(data.proofName, 0, 140))
+        && (!('proofUrl' in data) || isValidString(data.proofUrl, 0, 300000))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatThread(data) {
+      return data.keys().hasAll([
+          'id', 'type', 'name', 'creatorId', 'memberIds', 'adminIds', 'archivedBy', 'mutedBy', 'lastMessageText', 'lastMessageStatus', 'createdAt', 'updatedAt', 'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'type', 'name', 'description', 'photoUrl', 'creatorId', 'memberIds', 'leftMemberIds', 'adminIds', 'archivedBy', 'mutedBy', 'unreadCount', 'lastMessageText', 'lastMessageSenderId', 'lastMessageStatus', 'lastMessageAt', 'createdAt', 'updatedAt', 'expiresAt'
+        ])
+        && isValidId(data.id)
+        && data.type in ['direct', 'community']
+        && isValidString(data.name, 1, 100)
+        && (!('description' in data) || isValidString(data.description, 0, 400))
+        && (!('photoUrl' in data) || isValidString(data.photoUrl, 0, 200000))
+        && isValidId(data.creatorId)
+        && isValidStringList(data.memberIds, 1, 50)
+        && (!('leftMemberIds' in data) || isValidStringList(data.leftMemberIds, 0, 50))
+        && isValidStringList(data.adminIds, 1, 20)
+        && isValidStringList(data.archivedBy, 0, 50)
+        && isValidStringList(data.mutedBy, 0, 50)
+        && (!('unreadCount' in data) || (data.unreadCount is int && data.unreadCount >= 0 && data.unreadCount <= 9999))
+        && isValidString(data.lastMessageText, 0, 300)
+        && (!('lastMessageSenderId' in data) || isValidString(data.lastMessageSenderId, 0, 128))
+        && data.lastMessageStatus in ['sent', 'delivered', 'read']
+        && (!('lastMessageAt' in data) || isValidString(data.lastMessageAt, 10, 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidString(data.expiresAt, 10, 40);
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+          'id', 'chatId', 'senderId', 'senderName', 'text', 'kind', 'status', 'readBy', 'createdAt', 'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'chatId', 'senderId', 'senderName', 'text', 'kind', 'status', 'readBy', 'attachment', 'createdAt', 'expiresAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.chatId)
+        && isValidId(data.senderId)
+        && isValidString(data.senderName, 1, 80)
+        && isValidString(data.text, 0, 1500)
+        && data.kind in ['text', 'file', 'link', 'image', 'voice']
+        && data.status in ['sent', 'delivered', 'read']
+        && isValidStringList(data.readBy, 1, 50)
+        && (!('attachment' in data) || data.attachment is map)
+        && data.createdAt is timestamp
+        && isValidString(data.expiresAt, 10, 40);
+    }
+
+    function isValidContactRequest(data) {
+      return data.keys().hasAll([
+          'id', 'fromUid', 'toUid', 'participantIds', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'fromUid', 'toUid', 'participantIds', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.fromUid)
+        && isValidId(data.toUid)
+        && data.fromUid != data.toUid
+        && data.participantIds is list
+        && data.participantIds.size() == 2
+        && data.fromUid in data.participantIds
+        && data.toUid in data.participantIds
+        && data.status in ['pending', 'accepted', 'declined']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. Private User Profile (Strict Owner-Only PII Isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'division', 'company', 'phone', 'email', 'jobTitle', 'photoUrl', 'onboardingCompleted', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      // Owner-Private Personal Contacts
+      match /contacts/{contactId} {
+        allow get: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(contactId)
+          && isOwner(userId)
+          && isValidPersonalContact(incoming())
+          && incoming().id == contactId
+          && incoming().createdAt == request.time;
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(contactId)
+          && isOwner(userId)
+          && isValidPersonalContact(incoming())
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'phone', 'email', 'company', 'jobTitle', 'division'
+          ]);
+        allow delete: if isVerified() && isValidId(userId) && isValidId(contactId) && isOwner(userId);
+      }
+    }
+
+    // 2. Non-PII Workspace Directory
+    match /directory/{userId} {
+      allow get: if isVerified() && isValidId(userId);
+      allow list: if isVerified() && resource.data.uid is string;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidDirectoryMember(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidDirectoryMember(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'division', 'company', 'jobTitle', 'photoUrl', 'online', 'lastSeen', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+    }
+
+    // 3. Collaborative Tasks (Schedule, Activity, Today's Task)
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && request.auth.uid in existing().memberIds;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberIds;
+      allow create: if isVerified()
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && incoming().id == taskId
+        && incoming().creatorId == request.auth.uid
+        && request.auth.uid in incoming().memberIds
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && incoming().id == existing().id
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Task creator can update details and status
+          (existing().creatorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'description', 'division', 'date', 'startTime', 'endTime', 'deadline', 'location', 'status', 'memberIds', 'attachments', 'updatedAt'
+            ]))
+          ||
+          // Tier 2: Assigned member can only update status and attachments
+          (request.auth.uid in existing().memberIds
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'attachments', 'updatedAt'
+            ]))
+        );
+      // Creator-only deletion matching app rule: only creator may delete task
+      allow delete: if isVerified() && isValidId(taskId) && existing().creatorId == request.auth.uid;
+
+      // Subcollection: Task Footnotes & Proof of Work (Master Gate via parent task)
+      match /notes/{noteId} {
+        allow get: if isSignedIn()
+          && isValidId(taskId)
+          && isValidId(noteId)
+          && request.auth.uid in get(/databases/$(database)/documents/tasks/$(taskId)).data.memberIds;
+        allow list: if isSignedIn()
+          && resource.data.taskId == taskId
+          && request.auth.uid in get(/databases/$(database)/documents/tasks/$(taskId)).data.memberIds;
+        allow create: if isVerified()
+          && isValidId(taskId)
+          && isValidId(noteId)
+          && isValidTaskNote(incoming())
+          && incoming().id == noteId
+          && incoming().taskId == taskId
+          && incoming().createdAt == request.time
+          && request.auth.uid in get(/databases/$(database)/documents/tasks/$(taskId)).data.memberIds;
+        allow update: if false;
+        allow delete: if isVerified()
+          && isValidId(taskId)
+          && isValidId(noteId)
+          && existing().authorId == request.auth.uid
+          && request.auth.uid in get(/databases/$(database)/documents/tasks/$(taskId)).data.memberIds;
+      }
+    }
+
+    // 4. Direct Chats & Community Groups
+    match /chats/{chatId} {
+      allow get: if isSignedIn() && isValidId(chatId) && request.auth.uid in existing().memberIds;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberIds;
+      allow create: if isVerified()
+        && isValidId(chatId)
+        && isValidChatThread(incoming())
+        && incoming().id == chatId
+        && incoming().creatorId == request.auth.uid
+        && request.auth.uid in incoming().memberIds
+        && request.auth.uid in incoming().adminIds
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(chatId)
+        && isValidChatThread(incoming())
+        && incoming().id == existing().id
+        && incoming().creatorId == existing().creatorId
+        && incoming().type == existing().type
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Community Admin managing group info or member/admin roles
+          (request.auth.uid in existing().adminIds
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'photoUrl', 'memberIds', 'leftMemberIds', 'adminIds', 'updatedAt'
+            ]))
+          ||
+          // Tier 2A: Chat Member sending message preview or toggling personal archive/mute/unread
+          (request.auth.uid in existing().memberIds
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'lastMessageSenderId', 'lastMessageStatus', 'lastMessageAt', 'archivedBy', 'mutedBy', 'unreadCount', 'updatedAt'
+            ]))
+          ||
+          // Tier 2B: Community Member leaving community with safe status handoff
+          (existing().type == 'community'
+            && request.auth.uid in existing().memberIds
+            && request.auth.uid in incoming().leftMemberIds
+            && (incoming().adminIds == existing().adminIds || request.auth.uid in existing().adminIds)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'leftMemberIds', 'adminIds', 'updatedAt'
+            ]))
+        );
+      allow delete: if isVerified()
+        && isValidId(chatId)
+        && (existing().creatorId == request.auth.uid || request.auth.uid in existing().adminIds);
+
+      // Subcollection: Chat Messages (Master Gate via parent chat)
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds;
+        allow list: if isSignedIn()
+          && resource.data.chatId == chatId
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds;
+        allow create: if isVerified()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming())
+          && incoming().id == messageId
+          && incoming().chatId == chatId
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds;
+        allow update: if isVerified()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming())
+          && incoming().id == existing().id
+          && incoming().chatId == existing().chatId
+          && incoming().senderId == existing().senderId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'readBy'])
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds;
+        allow delete: if isVerified()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && existing().senderId == request.auth.uid
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds;
+      }
+    }
+
+    // 5. Cross-User Contact Connection Requests (Add / Connect? / Not today)
+    match /contactRequests/{requestId} {
+      allow get: if isSignedIn()
+        && isValidId(requestId)
+        && request.auth.uid in existing().participantIds;
+      allow list: if isSignedIn()
+        && request.auth.uid in resource.data.participantIds;
+      allow create: if isVerified()
+        && isValidId(requestId)
+        && isValidContactRequest(incoming())
+        && incoming().id == requestId
+        && incoming().fromUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(requestId)
+        && isValidContactRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().participantIds == existing().participantIds
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Recipient accepts or declines pending request
+          (existing().toUid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status in ['accepted', 'declined']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          ||
+          // Action 2: Participant re-requests after a previous decline
+          (request.auth.uid in existing().participantIds
+            && existing().status == 'declined'
+            && incoming().fromUid == request.auth.uid
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fromUid', 'toUid', 'status', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,518 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private owner-only user profile containing personal contact details and account credentials metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "division": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "company": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[0-9+\\-\\s()]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "jobTitle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "onboardingCompleted": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "division", "phone", "email", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "DirectoryMember": {
+      "title": "DirectoryMember",
+      "description": "Workspace-visible member identity without private PII secrets, used for member search and community rosters.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "division": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "company": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "jobTitle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "lastSeen": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "division", "online", "lastSeen", "updatedAt"]
+    },
+    "PersonalContact": {
+      "title": "PersonalContact",
+      "description": "Owner-private contact entry added via New Contact inside Messages.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[0-9+\\-\\s()]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "company": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "jobTitle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "division": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "name", "phone", "createdAt"]
+    },
+    "WorkspaceTask": {
+      "title": "WorkspaceTask",
+      "description": "Scheduled task shared across Schedule, Activity, and Today's Task views with creator-only deletion and 60-day history TTL.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "division": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "startTime": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "maxLength": 5
+        },
+        "endTime": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "maxLength": 5
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "on_hold", "done"]
+        },
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberIds": {
+          "type": "array",
+          "description": "Bounded array of assigned member UIDs (max 20)."
+        },
+        "attachments": {
+          "type": "array",
+          "description": "Bounded array of task attachments (max 10)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "title", "category", "division", "date", "startTime", "endTime", "status", "creatorId", "memberIds", "createdAt", "updatedAt", "expiresAt"]
+    },
+    "TaskNote": {
+      "title": "TaskNote",
+      "description": "Task footnote (catatan kaki) and proof-of-work attachment added by task members or owner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "proofType": {
+          "type": "string",
+          "enum": ["none", "photo", "document"]
+        },
+        "proofName": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "proofUrl": {
+          "type": "string",
+          "maxLength": 300000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "taskId", "authorId", "authorName", "content", "proofType", "createdAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Direct conversation or community group with member/admin rosters, archive/mute lists, and 60-day history TTL.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["direct", "community"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberIds": {
+          "type": "array",
+          "description": "Bounded array of participant UIDs (max 50)."
+        },
+        "leftMemberIds": {
+          "type": "array",
+          "description": "Bounded array of UIDs who left this community (max 50)."
+        },
+        "adminIds": {
+          "type": "array",
+          "description": "Bounded array of community admin UIDs (max 20)."
+        },
+        "archivedBy": {
+          "type": "array",
+          "description": "Bounded array of UIDs who archived this thread (max 50)."
+        },
+        "mutedBy": {
+          "type": "array",
+          "description": "Bounded array of UIDs who silenced this thread (max 50)."
+        },
+        "lastMessageText": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "lastMessageSenderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lastMessageStatus": {
+          "type": "string",
+          "enum": ["sent", "delivered", "read"]
+        },
+        "lastMessageAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "type", "name", "creatorId", "memberIds", "adminIds", "archivedBy", "mutedBy", "lastMessageText", "lastMessageStatus", "createdAt", "updatedAt", "expiresAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message inside a direct or community chat supporting text, PDF/Excel files, links, WebP images, and voice notes with 60-day TTL.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["text", "file", "link", "image", "voice"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["sent", "delivered", "read"]
+        },
+        "readBy": {
+          "type": "array",
+          "description": "Bounded array of UIDs who read this message (max 50)."
+        },
+        "attachment": {
+          "type": "object",
+          "description": "Optional structured attachment metadata for PDF/Excel, clickable link, WebP image, or voice note."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "chatId", "senderId", "senderName", "text", "kind", "status", "readBy", "createdAt", "expiresAt"]
+    },
+    "ContactRequest": {
+      "title": "ContactRequest",
+      "description": "Cross-user connection request supporting Add / Connect? / Not today states across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantIds": {
+          "type": "array",
+          "description": "Bounded two-element list containing both participant UIDs."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "fromUid", "toUid", "participantIds", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated private user profiles containing PII (email, phone) and onboarding state."
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/PersonalContact" },
+      "description": "Owner-private personal contacts added via Messages."
+    },
+    "/directory/{userId}": {
+      "schema": { "$ref": "#/entities/DirectoryMember" },
+      "description": "Workspace member cards for searching assignees and community participants without exposing private PII."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/WorkspaceTask" },
+      "description": "Collaborative tasks displayed across Schedule, Activity, and Today's Task."
+    },
+    "/tasks/{taskId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/TaskNote" },
+      "description": "Task progress footnotes (catatan kaki) and work proof attachments gated by parent task membership."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Direct and community chat threads with admin roles, archive, and mute lists."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time chat messages with 60-day retention TTL gated by parent chat membership."
+    },
+    "/contactRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ContactRequest" },
+      "description": "Real-time cross-user connection invitations and accepted connections scoped to participants."
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "appId": "com.eightstudio.flowworkspace",
+  "appName": "Flow Workspace",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "myflowspace.pages.dev",
+      "*.firebaseapp.com",
+      "*.googleapis.com",
+      "accounts.google.com",
+      "*.google.com"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#FFFFFF",
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

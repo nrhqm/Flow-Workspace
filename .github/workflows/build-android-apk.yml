@@ -1,0 +1,83 @@
+name: Build Flow Workspace Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build-apk:
+    name: Verify & Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Validate Firestore security rules
+        run: npx eslint firestore.rules
+
+      - name: Run security & workspace logic tests
+        run: npx tsx --test firestore.rules.test.ts src/utils/security.test.ts src/utils/workspaceLogic.test.ts
+
+      - name: Typecheck & lint
+        run: npm run lint
+
+      - name: Build production web bundle
+        run: npm run build
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Capacitor Android tooling
+        run: npm install --no-save @capacitor/core@^7.2.0 @capacitor/cli@^7.2.0 @capacitor/android@^7.2.0
+
+      - name: Generate & configure Android project
+        run: |
+          rm -rf android
+          npx cap add android
+          npx cap sync android
+          node scripts/configure-android.mjs
+
+      - name: Build installable Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Package APK artifact
+        run: |
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/FlowWorkspace.apk
+          ls -lh dist-apk/FlowWorkspace.apk
+
+      - name: Upload FlowWorkspace.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlowWorkspace-Android-APK
+          path: dist-apk/FlowWorkspace.apk
+          if-no-files-found: error
+          retention-days: 90
