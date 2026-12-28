@@ -1,14 +1,29 @@
-import React, { useRef, useState } from 'react';
-import { Check, KeyRound, Mail, Menu, Pencil } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Bell, Check, KeyRound, Mail, Menu, Pencil } from 'lucide-react';
 import type { UserProfile } from '../types/workspace';
+import {
+  getExactAlarmSettingState,
+  getNotificationsEnabledPref,
+  getNotificationPermissionStatus,
+  isNativeAndroid,
+  openExactAlarmSettings,
+  requestAppNotificationPermission,
+  setNotificationsEnabledPref,
+  type NotificationPermissionSummary,
+} from '../services/notifications';
 import { convertImageFileToWebp } from '../utils/mediaUtils';
 import { validateAndSanitizeUpload } from '../utils/security';
-import { generateOtpCode, PATTERNS, validateOnboardingForm, verifyOtpCode } from '../utils/workspaceLogic';
+import { PATTERNS, validateOnboardingForm } from '../utils/workspaceLogic';
 import { Avatar } from './Avatar';
 
 interface ProfileViewProps {
   profile: UserProfile;
   onUpdateProfile: (patch: Partial<UserProfile>) => Promise<void>;
+  onUpdateCredentials: (payload: {
+    newEmail?: string;
+    newPassword?: string;
+  }) => Promise<{ ok: boolean; message: string }>;
+  onSendResetEmail: () => Promise<{ ok: boolean; message: string }>;
   onLogout: () => Promise<void>;
   onOpenNav: () => void;
 }
@@ -16,6 +31,8 @@ interface ProfileViewProps {
 export const ProfileView: React.FC<ProfileViewProps> = ({
   profile,
   onUpdateProfile,
+  onUpdateCredentials,
+  onSendResetEmail,
   onLogout,
   onOpenNav,
 }) => {
@@ -34,14 +51,59 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [bioErrors, setBioErrors] = useState<Record<string, string>>({});
   const [bioSavedNotice, setBioSavedNotice] = useState('');
 
-  // Email & Password OTP flow
-  const [credStep, setCredStep] = useState<'idle' | 'edit' | 'otp'>('idle');
+  // Real Firebase Email & Password management
+  const [credStep, setCredStep] = useState<'idle' | 'edit'>('idle');
   const [newEmail, setNewEmail] = useState(profile.email);
   const [newPassword, setNewPassword] = useState('');
-  const [generatedOtp, setGeneratedOtp] = useState('');
-  const [enteredOtp, setEnteredOtp] = useState('');
+  const [credSaving, setCredSaving] = useState(false);
   const [credError, setCredError] = useState('');
   const [credSuccess, setCredSuccess] = useState('');
+
+  // Native Android & Web Notification Settings
+  const [notifEnabled, setNotifEnabled] = useState(() => getNotificationsEnabledPref());
+  const [notifPerm, setNotifPerm] = useState<NotificationPermissionSummary>('prompt');
+  const [exactAlarmState, setExactAlarmState] = useState<'granted' | 'denied' | 'unsupported'>('unsupported');
+  const nativeAndroid = isNativeAndroid();
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const [perm, exact] = await Promise.all([
+        getNotificationPermissionStatus(),
+        getExactAlarmSettingState(),
+      ]);
+      if (!active) return;
+      setNotifPerm(perm);
+      setExactAlarmState(exact);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleNotifEnabled = async () => {
+    const next = !notifEnabled;
+    if (next) {
+      const perm = await requestAppNotificationPermission();
+      setNotifPerm(perm);
+    }
+    setNotificationsEnabledPref(next);
+    setNotifEnabled(next);
+  };
+
+  const handleRequestNotifPermission = async () => {
+    const perm = await requestAppNotificationPermission();
+    setNotifPerm(perm);
+    if (perm === 'granted') {
+      setNotificationsEnabledPref(true);
+      setNotifEnabled(true);
+    }
+  };
+
+  const handleOpenExactAlarm = async () => {
+    const res = await openExactAlarmSettings();
+    setExactAlarmState(res);
+  };
 
   const startPhotoLongPress = () => {
     longPressTimerRef.current = window.setTimeout(() => {
@@ -100,10 +162,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setTimeout(() => setBioSavedNotice(''), 3000);
   };
 
-  const handleRequestOtp = (e: React.FormEvent) => {
+  const handleSaveCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!PATTERNS.EMAIL.test(newEmail.trim())) {
+    const trimmedEmail = newEmail.trim();
+    if (!PATTERNS.EMAIL.test(trimmedEmail)) {
       setCredError('Please enter a valid email address.');
+      return;
+    }
+    if (!newPassword && trimmedEmail === profile.email) {
+      setCredError('Enter a new email or a new password (min 6 characters).');
       return;
     }
     if (newPassword && newPassword.length < 6) {
@@ -111,24 +178,39 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       return;
     }
     setCredError('');
-    const otp = generateOtpCode();
-    setGeneratedOtp(otp);
-    setEnteredOtp('');
-    setCredStep('otp');
+    setCredSaving(true);
+    try {
+      const result = await onUpdateCredentials({
+        newEmail: trimmedEmail !== profile.email ? trimmedEmail : undefined,
+        newPassword: newPassword || undefined,
+      });
+      if (!result.ok) {
+        setCredError(result.message);
+        return;
+      }
+      setCredStep('idle');
+      setNewPassword('');
+      setCredSuccess(result.message);
+      setTimeout(() => setCredSuccess(''), 6000);
+    } finally {
+      setCredSaving(false);
+    }
   };
 
-  const handleVerifyAndSaveCreds = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!verifyOtpCode(generatedOtp, enteredOtp)) {
-      setCredError('OTP code does not match. Check the 6-digit code sent to your email.');
-      return;
-    }
+  const handleTriggerResetEmail = async () => {
     setCredError('');
-    await onUpdateProfile({ email: newEmail.trim() });
-    setCredStep('idle');
-    setNewPassword('');
-    setCredSuccess('Email and password settings updated.');
-    setTimeout(() => setCredSuccess(''), 4000);
+    setCredSaving(true);
+    try {
+      const result = await onSendResetEmail();
+      if (result.ok) {
+        setCredSuccess(result.message);
+        setTimeout(() => setCredSuccess(''), 6000);
+      } else {
+        setCredError(result.message);
+      }
+    } finally {
+      setCredSaving(false);
+    }
   };
 
   return (
@@ -359,24 +441,40 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
 
             {credStep === 'idle' && (
-              <dl className="divide-y divide-slate-100 text-sm">
-                <div className="py-2.5 flex justify-between gap-4">
-                  <dt className="text-slate-500">Email</dt>
-                  <dd className="font-semibold text-slate-900 text-right truncate">{profile.email}</dd>
+              <div className="space-y-3">
+                <dl className="divide-y divide-slate-100 text-sm">
+                  <div className="py-2.5 flex justify-between gap-4">
+                    <dt className="text-slate-500">Email</dt>
+                    <dd className="font-semibold text-slate-900 text-right truncate">{profile.email}</dd>
+                  </div>
+                  <div className="py-2.5 flex justify-between gap-4">
+                    <dt className="text-slate-500">Password</dt>
+                    <dd className="tabular-nums text-slate-600 text-right">••••••••••</dd>
+                  </div>
+                </dl>
+                {credError && <p className="text-xs text-slate-700 font-medium">{credError}</p>}
+                <div className="pt-1 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={credSaving}
+                    onClick={() => void handleTriggerResetEmail()}
+                    className="text-xs font-semibold text-[#435DF9] hover:underline disabled:opacity-60"
+                  >
+                    {credSaving ? 'Sending reset link...' : 'Send password reset link to email'}
+                  </button>
                 </div>
-                <div className="py-2.5 flex justify-between gap-4">
-                  <dt className="text-slate-500">Password</dt>
-                  <dd className="tabular-nums text-slate-600 text-right">••••••••••</dd>
-                </div>
-              </dl>
+              </div>
             )}
 
             {credStep === 'edit' && (
-              <form onSubmit={handleRequestOtp} className="space-y-3.5">
+              <form onSubmit={handleSaveCredentials} className="space-y-3.5">
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Set or change your password for direct email login, or send a verification link to change your account email.
+                </p>
                 {credError && <p className="text-xs text-slate-700 font-medium">{credError}</p>}
                 <div>
                   <label htmlFor="cred-email" className="block text-xs font-semibold text-slate-600 mb-1">
-                    New Email
+                    Email
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -408,6 +506,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="flex justify-end gap-2 pt-2">
                   <button
                     type="button"
+                    disabled={credSaving}
                     onClick={() => setCredStep('idle')}
                     className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
                   >
@@ -415,58 +514,90 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-xl bg-[#435DF9] text-white text-xs font-semibold"
+                    disabled={credSaving}
+                    className="px-4 py-2 rounded-xl bg-[#435DF9] text-white text-xs font-semibold disabled:opacity-60"
                   >
-                    Send OTP Code
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {credStep === 'otp' && (
-              <form onSubmit={handleVerifyAndSaveCreds} className="space-y-3.5">
-                <div className="p-3.5 rounded-2xl bg-[#EEF1FF] text-slate-800 text-xs leading-relaxed">
-                  A 6-digit verification code was sent to <span className="font-semibold">{newEmail}</span>.
-                  <span className="block mt-1 tabular-nums text-[#435DF9] font-bold">
-                    Demo OTP Code: {generatedOtp}
-                  </span>
-                </div>
-                {credError && <p className="text-xs text-slate-700 font-medium">{credError}</p>}
-                <div>
-                  <label htmlFor="cred-otp" className="block text-xs font-semibold text-slate-600 mb-1">
-                    Enter OTP Code
-                  </label>
-                  <input
-                    id="cred-otp"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={enteredOtp}
-                    onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, ''))}
-                    placeholder="Enter 6-digit OTP code"
-                    className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm tabular-nums tracking-widest"
-                  />
-                </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setCredStep('edit')}
-                    className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2 rounded-xl bg-[#435DF9] text-white text-xs font-semibold"
-                  >
-                    Save
+                    {credSaving ? 'Saving...' : 'Save Changes'}
                   </button>
                 </div>
               </form>
             )}
           </section>
 
-          {/* 4. Plain Log out card with black text */}
+          {/* 4. Notifications Card */}
+          <section className="bg-white rounded-3xl border border-slate-200/80 p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-xl bg-[#EEF1FF] text-[#435DF9] flex items-center justify-center shrink-0">
+                  <Bell className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
+                  <p className="text-xs text-slate-500">
+                    Schedules, task reminders, activity updates &amp; messages
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={notifEnabled}
+                aria-label="Toggle workspace notifications"
+                onClick={() => void handleToggleNotifEnabled()}
+                className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${
+                  notifEnabled ? 'bg-[#435DF9]' : 'bg-slate-200'
+                }`}
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    notifEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500">
+                System permission:{' '}
+                <strong className="text-slate-800">
+                  {notifPerm === 'granted'
+                    ? 'Allowed'
+                    : notifPerm === 'denied'
+                      ? 'Blocked in device settings'
+                      : notifPerm === 'prompt'
+                        ? 'Not requested yet'
+                        : 'Browser only'}
+                </strong>
+              </span>
+              {notifPerm !== 'granted' && notifPerm !== 'unsupported' && (
+                <button
+                  type="button"
+                  onClick={() => void handleRequestNotifPermission()}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#EEF1FF] hover:bg-[#435DF9] text-[#435DF9] hover:text-white font-semibold transition-colors"
+                >
+                  Allow Notifications
+                </button>
+              )}
+            </div>
+
+            {nativeAndroid && exactAlarmState === 'denied' && (
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Allow <strong className="text-slate-900">Alarms &amp; reminders</strong> so
+                  upcoming schedule alerts ring on time even when closed.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleOpenExactAlarm()}
+                  className="px-3.5 py-2 rounded-xl bg-[#111827] text-white text-xs font-semibold shrink-0"
+                >
+                  Enable
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* 5. Plain Log out card with black text */}
           <button
             type="button"
             onClick={onLogout}

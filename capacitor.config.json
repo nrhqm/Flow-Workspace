@@ -18,5 +18,11 @@
     "backgroundColor": "#FFFFFF",
     "captureInput": true,
     "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_flow",
+      "iconColor": "#435DF9"
+    }
   }
 }

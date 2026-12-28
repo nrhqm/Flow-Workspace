@@ -13,7 +13,7 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 import { ModalPortal } from './ModalPortal';
 
 interface AuthOnboardingProps {
-  mode: 'login' | 'onboarding';
+  mode: 'login' | 'verify_email' | 'onboarding';
   initialEmail?: string;
   initialName?: string;
   loading: boolean;
@@ -21,6 +21,9 @@ interface AuthOnboardingProps {
   onGoogleLogin: () => Promise<void>;
   onEmailLogin: (email: string, password: string, botTrap?: string) => Promise<void>;
   onForgotPassword: (email: string) => Promise<string>;
+  onResendVerification?: () => Promise<string>;
+  onRefreshVerification?: () => Promise<void>;
+  onSignOutToLogin?: () => Promise<void>;
   onCompleteOnboarding: (data: {
     name: string;
     division: string;
@@ -38,6 +41,9 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   onGoogleLogin,
   onEmailLogin,
   onForgotPassword,
+  onResendVerification,
+  onRefreshVerification,
+  onSignOutToLogin,
   onCompleteOnboarding,
 }) => {
   // Login credentials
@@ -107,6 +113,78 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
       setSubmitting(false);
     }
   };
+
+  // Email verification feedback
+  const [verifyFeedback, setVerifyFeedback] = useState('');
+
+  if (mode === 'verify_email') {
+    return (
+      <div className="min-h-screen bg-[#E5E7EB] flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-[430px] bg-white rounded-[34px] shadow-[0_14px_40px_rgba(15,23,42,0.08)] p-7 sm:p-8 animate-sheet-up space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <img
+                src="/icon.svg"
+                alt=""
+                className="w-7 h-7 rounded-lg border border-slate-200/80 object-cover bg-white shrink-0"
+              />
+              <span className="text-lg font-bold tracking-tight text-black truncate">
+                Flow Workspace
+              </span>
+            </div>
+            <span className="px-3 py-1.5 rounded-full bg-black text-white text-[9px] font-medium tracking-tight whitespace-nowrap shrink-0">
+              copyright by eight studio
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-[#435DF9]">Email Verification Required</p>
+            <h1 className="text-2xl font-bold text-black tracking-tight">Verify your email</h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              We sent a verification link to{' '}
+              <span className="font-semibold text-slate-900">{initialEmail}</span>. Open your inbox
+              (and check Spam), tap the link, then click Continue below.
+            </p>
+          </div>
+
+          {(verifyFeedback || authError) && (
+            <div className="px-4 py-2.5 rounded-2xl bg-[#EEF1FF] text-[#435DF9] text-xs font-medium leading-relaxed">
+              {verifyFeedback || authError}
+            </div>
+          )}
+
+          <div className="space-y-2.5 pt-1">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void onRefreshVerification?.()}
+              className="w-full h-12 rounded-full bg-[#435DF9] hover:bg-[#3249D6] text-white font-semibold text-sm transition-colors disabled:opacity-60"
+            >
+              I&apos;ve Verified, Continue
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={async () => {
+                const msg = (await onResendVerification?.()) || '';
+                if (msg) setVerifyFeedback(msg);
+              }}
+              className="w-full h-11 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs transition-colors"
+            >
+              Resend Verification Link
+            </button>
+            <button
+              type="button"
+              onClick={() => void onSignOutToLogin?.()}
+              className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-800"
+            >
+              Back to Log in
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (mode === 'onboarding') {
     return (

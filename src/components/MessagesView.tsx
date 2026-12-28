@@ -71,6 +71,8 @@ interface MessagesViewProps {
   onAddCommunityMember: (chatId: string, targetUid: string) => Promise<{ ok: boolean; error?: string }>;
   onMarkChatRead: (chatId: string) => void;
   onActiveChatChange?: (chatId: string | null) => void;
+  externalSelectChatId?: string | null;
+  onExternalChatHandled?: () => void;
   registerOverlayBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
@@ -97,6 +99,8 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   onAddCommunityMember,
   onMarkChatRead,
   onActiveChatChange,
+  externalSelectChatId,
+  onExternalChatHandled,
   registerOverlayBackHandler,
 }) => {
   const [selectedChatId, setSelectedChatId] = useState<string | null>(threads[0]?.id || null);
@@ -224,6 +228,17 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
       onActiveChatChange(activeThread?.id || null);
     }
   }, [activeThread?.id, onActiveChatChange]);
+
+  useEffect(() => {
+    if (!externalSelectChatId) return;
+    const exists = threads.some((t) => t.id === externalSelectChatId);
+    if (exists) {
+      setSelectedChatId(externalSelectChatId);
+      setMobileShowRoom(true);
+      onMarkChatRead(externalSelectChatId);
+      onExternalChatHandled?.();
+    }
+  }, [externalSelectChatId, threads, onMarkChatRead, onExternalChatHandled]);
 
   const openThread = (chatId: string) => {
     setSelectedChatId(chatId);

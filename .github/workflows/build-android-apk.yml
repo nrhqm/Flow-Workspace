@@ -35,7 +35,7 @@ jobs:
         run: npx eslint firestore.rules
 
       - name: Run security & workspace logic tests
-        run: npx tsx --test firestore.rules.test.ts src/utils/security.test.ts src/utils/workspaceLogic.test.ts
+        run: npx tsx --test firestore.rules.test.ts src/utils/security.test.ts src/utils/workspaceLogic.test.ts src/utils/notificationEngine.test.ts
 
       - name: Typecheck & lint
         run: npm run lint
@@ -62,7 +62,7 @@ jobs:
           "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Install Capacitor Android tooling
-        run: npm install --no-save @capacitor/core@^7.2.0 @capacitor/cli@^7.2.0 @capacitor/android@^7.2.0
+        run: npm install --no-save @capacitor/cli@^7.2.0 @capacitor/android@^7.2.0
 
       - name: Generate & configure Android project
         run: |
