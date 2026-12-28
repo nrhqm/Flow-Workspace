@@ -619,8 +619,23 @@ function FlowWorkspaceApp() {
     setAuthLoading(true);
     try {
       await signInWithEmailAndPassword(auth, email, password);
-    } catch {
-      setAuthError('Invalid email or password. Please check your credentials or sign in with Google.');
+    } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
+        setAuthError(
+          'Email/Password login is not enabled in Firebase Authentication yet. Tap the Google button to sign in.'
+        );
+      } else if (code === 'auth/unauthorized-domain') {
+        setAuthError('This domain is not authorized yet in Firebase Auth settings.');
+      } else if (code === 'auth/invalid-email') {
+        setAuthError('Please enter a valid email address.');
+      } else if (code === 'auth/too-many-requests') {
+        setAuthError('Too many failed attempts. Please wait a moment or sign in with Google.');
+      } else {
+        setAuthError(
+          'Wrong email/password, or this email uses Google Sign-In. Tap the Google (G) button to sign in.'
+        );
+      }
     } finally {
       setAuthLoading(false);
     }
@@ -634,9 +649,19 @@ function FlowWorkspaceApp() {
     }
     try {
       await sendPasswordResetEmail(auth, email);
-      return `Password reset instructions sent to ${email}.`;
-    } catch {
-      return `If an account exists for ${email}, a recovery link will be sent shortly.`;
+      return `If an Email/Password account exists for ${email}, recovery instructions have been sent (check Spam too). Google accounts sign in directly with Google.`;
+    } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      if (code === 'auth/operation-not-allowed') {
+        return 'Email/Password login is not enabled yet in Firebase Console. Sign in with the Google button instead.';
+      }
+      if (code === 'auth/unauthorized-domain') {
+        return 'This domain is not yet listed under Firebase Authorized Domains.';
+      }
+      if (code === 'auth/invalid-email') {
+        return 'Please enter a valid email address.';
+      }
+      return `If an Email/Password account exists for ${email}, a recovery link will be sent shortly.`;
     }
   };
 
