@@ -60,7 +60,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   const [submitting, setSubmitting] = useState(false);
 
   // Modals (all using white frosted overlays + smooth slide animations)
-  const { isInstallable, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isNativeApp, isIOS, install } = usePWAInstall();
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [installGuideTitle, setInstallGuideTitle] = useState('Install Flow Workspace');
   const [termsOpen, setTermsOpen] = useState(false);
@@ -476,22 +476,24 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
               <ExternalLink className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
             </button>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => handleInstallClick('web')}
-                className="px-2.5 sm:px-3.5 py-1.5 rounded-full border border-white/90 hover:bg-white/15 text-[9.5px] sm:text-[11px] font-medium text-white transition-colors whitespace-nowrap"
-              >
-                Install from Web
-              </button>
-              <button
-                type="button"
-                onClick={() => handleInstallClick('download')}
-                className="px-2.5 sm:px-4 py-1.5 rounded-full border border-white/90 hover:bg-white/15 text-[9.5px] sm:text-[11px] font-medium text-white transition-colors whitespace-nowrap"
-              >
-                Download
-              </button>
-            </div>
+            {!isNativeApp && !isInstalled && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleInstallClick('web')}
+                  className="px-2.5 sm:px-3.5 py-1.5 rounded-full border border-white/90 hover:bg-white/15 text-[9.5px] sm:text-[11px] font-medium text-white transition-colors whitespace-nowrap"
+                >
+                  Install from Web
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleInstallClick('download')}
+                  className="px-2.5 sm:px-4 py-1.5 rounded-full border border-white/90 hover:bg-white/15 text-[9.5px] sm:text-[11px] font-medium text-white transition-colors whitespace-nowrap"
+                >
+                  Download
+                </button>
+              </div>
+            )}
           </div>
         </section>
       </div>

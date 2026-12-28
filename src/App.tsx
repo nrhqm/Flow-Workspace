@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   getRedirectResult,
   onAuthStateChanged,
@@ -837,10 +838,7 @@ function FlowWorkspaceApp() {
     setAuthError(null);
     setAuthLoading(true);
     try {
-      const isCapacitorWebView = Boolean(
-        typeof window !== 'undefined' &&
-          (window as unknown as { Capacitor?: unknown }).Capacitor
-      );
+      const isCapacitorWebView = Capacitor.isNativePlatform();
       if (isCapacitorWebView) {
         await signInWithRedirect(auth, googleProvider);
         return;

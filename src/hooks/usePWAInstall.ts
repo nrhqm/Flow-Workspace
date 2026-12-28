@@ -1,17 +1,36 @@
 import { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+function checkIsNativeRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (Capacitor.isNativePlatform()) return true;
+  } catch {
+    // ignore
+  }
+  const w = window as unknown as {
+    Capacitor?: { isNativePlatform?: () => boolean };
+  };
+  return Boolean(w.Capacitor?.isNativePlatform?.());
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const [isNativeApp, setIsNativeApp] = useState<boolean>(() => checkIsNativeRuntime());
+  const [isInstalled, setIsInstalled] = useState<boolean>(() => checkIsNativeRuntime());
   const [isIOS, setIsIOS] = useState(false);
 
   useEffect(() => {
+    const nativeRuntime = checkIsNativeRuntime();
+    setIsNativeApp(nativeRuntime);
+
     const isStandalone =
+      nativeRuntime ||
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     setIsInstalled(isStandalone);
@@ -52,6 +71,7 @@ export function usePWAInstall() {
   return {
     isInstallable: Boolean(deferredPrompt),
     isInstalled,
+    isNativeApp,
     isIOS,
     install,
   };
