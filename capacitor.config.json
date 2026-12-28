@@ -4,6 +4,7 @@
   "webDir": "dist",
   "bundledWebRuntime": false,
   "server": {
+    "hostname": "myflowspace.pages.dev",
     "androidScheme": "https",
     "allowNavigation": [
       "myflowspace.pages.dev",
