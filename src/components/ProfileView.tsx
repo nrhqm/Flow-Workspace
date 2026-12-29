@@ -1,6 +1,17 @@
-import React, { useRef, useState } from 'react';
-import { Check, KeyRound, Mail, Menu, Pencil } from 'lucide-react';
-import type { UserProfile } from '../types/workspace';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Globe,
+  KeyRound,
+  Lock,
+  Mail,
+  Menu,
+  Pencil,
+  Search,
+} from 'lucide-react';
+import type { AccountVisibility, DirectoryMember, UserProfile } from '../types/workspace';
 import { convertImageFileToWebp } from '../utils/mediaUtils';
 import { validateAndSanitizeUpload } from '../utils/security';
 import { PATTERNS, validateOnboardingForm } from '../utils/workspaceLogic';
@@ -8,6 +19,7 @@ import { Avatar } from './Avatar';
 
 interface ProfileViewProps {
   profile: UserProfile;
+  directory: DirectoryMember[];
   onUpdateProfile: (patch: Partial<UserProfile>) => Promise<void>;
   onUpdateCredentials: (payload: {
     newEmail?: string;
@@ -16,15 +28,18 @@ interface ProfileViewProps {
   onSendResetEmail: () => Promise<{ ok: boolean; message: string }>;
   onLogout: () => Promise<void>;
   onOpenNav: () => void;
+  registerOverlayBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   profile,
+  directory,
   onUpdateProfile,
   onUpdateCredentials,
   onSendResetEmail,
   onLogout,
   onOpenNav,
+  registerOverlayBackHandler,
 }) => {
   // Photo long-press / click action buttons
   const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
@@ -48,6 +63,73 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [credSaving, setCredSaving] = useState(false);
   const [credError, setCredError] = useState('');
   const [credSuccess, setCredSuccess] = useState('');
+
+  // Privacy sub-page state
+  const [privacyPageOpen, setPrivacyPageOpen] = useState(false);
+  const [visibilityDraft, setVisibilityDraft] = useState<AccountVisibility>(
+    profile.visibility === 'private' ? 'private' : 'public'
+  );
+  const [allowedDraft, setAllowedDraft] = useState<string[]>(profile.allowedViewerIds || []);
+  const [privacyFilter, setPrivacyFilter] = useState('');
+  const [privacySaving, setPrivacySaving] = useState(false);
+  const [privacyNotice, setPrivacyNotice] = useState('');
+
+  useEffect(() => {
+    setVisibilityDraft(profile.visibility === 'private' ? 'private' : 'public');
+    setAllowedDraft(profile.allowedViewerIds || []);
+  }, [profile.visibility, profile.allowedViewerIds]);
+
+  useEffect(() => {
+    if (!registerOverlayBackHandler) return;
+    registerOverlayBackHandler(() => {
+      if (privacyPageOpen) {
+        setPrivacyPageOpen(false);
+        return true;
+      }
+      return false;
+    });
+    return () => registerOverlayBackHandler(null);
+  }, [privacyPageOpen, registerOverlayBackHandler]);
+
+  const privacyCandidates = useMemo(() => {
+    const q = privacyFilter.trim().toLowerCase();
+    return directory
+      .filter((m) => m.uid !== profile.uid)
+      .filter((m) => {
+        if (!q) return true;
+        return (
+          m.name.toLowerCase().includes(q) ||
+          m.division.toLowerCase().includes(q) ||
+          m.company.toLowerCase().includes(q) ||
+          (m.email || '').toLowerCase().includes(q)
+        );
+      });
+  }, [directory, profile.uid, privacyFilter]);
+
+  const toggleAllowedViewer = (uid: string) => {
+    setAllowedDraft((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid].slice(0, 50)
+    );
+  };
+
+  const handleSavePrivacy = async () => {
+    setPrivacySaving(true);
+    setPrivacyNotice('');
+    try {
+      await onUpdateProfile({
+        visibility: visibilityDraft,
+        allowedViewerIds: visibilityDraft === 'private' ? allowedDraft : [],
+      });
+      setPrivacyNotice(
+        visibilityDraft === 'private'
+          ? `Account is now Private (${allowedDraft.length} selected).`
+          : 'Account is now Public.'
+      );
+      setTimeout(() => setPrivacyNotice(''), 4000);
+    } finally {
+      setPrivacySaving(false);
+    }
+  };
 
   const startPhotoLongPress = () => {
     longPressTimerRef.current = window.setTimeout(() => {
@@ -156,6 +238,180 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setCredSaving(false);
     }
   };
+
+  if (privacyPageOpen) {
+    return (
+      <div className="flex-1 min-h-screen bg-[#F5F6FA] flex flex-col">
+        <header className="bg-white border-b border-slate-200/70 px-4 sm:px-6 lg:px-8 py-4 sticky top-0 z-20">
+          <div className="max-w-3xl mx-auto flex items-center gap-3">
+            <button
+              type="button"
+              aria-label="Back to Profile"
+              onClick={() => setPrivacyPageOpen(false)}
+              className="min-h-[42px] min-w-[42px] -ml-2 flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Privacy</h1>
+          </div>
+        </header>
+
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-16 animate-content-slide">
+          <div className="max-w-3xl mx-auto space-y-5">
+            {privacyNotice && (
+              <div className="px-4 py-3 rounded-2xl bg-[#EEF1FF] text-[#435DF9] text-xs font-semibold flex items-center gap-2">
+                <Check className="w-4 h-4 shrink-0" />
+                <span>{privacyNotice}</span>
+              </div>
+            )}
+
+            {/* Visibility Mode Selection */}
+            <section className="bg-white rounded-3xl border border-slate-200/80 p-6 space-y-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Account Visibility</h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Control who can find your account, add you to contacts, and see your chat history.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setVisibilityDraft('public')}
+                  className={`p-4 rounded-2xl border text-left transition-all ${
+                    visibilityDraft === 'public'
+                      ? 'border-[#435DF9] bg-[#EEF1FF]/70 ring-2 ring-[#435DF9]/20'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
+                      <Globe className="w-4 h-4 text-[#435DF9]" />
+                      Public
+                    </span>
+                    {visibilityDraft === 'public' && (
+                      <span className="w-5 h-5 rounded-full bg-[#435DF9] text-white flex items-center justify-center">
+                        <Check className="w-3 h-3" />
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Visible to everyone in Flow Workspace. Anyone can search and send a connection request.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setVisibilityDraft('private')}
+                  className={`p-4 rounded-2xl border text-left transition-all ${
+                    visibilityDraft === 'private'
+                      ? 'border-[#435DF9] bg-[#EEF1FF]/70 ring-2 ring-[#435DF9]/20'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
+                      <Lock className="w-4 h-4 text-[#435DF9]" />
+                      Private
+                    </span>
+                    {visibilityDraft === 'private' && (
+                      <span className="w-5 h-5 rounded-full bg-[#435DF9] text-white flex items-center justify-center">
+                        <Check className="w-3 h-3" />
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Hidden from search, New Contact, and message history. Only people you choose below can see and chat with you.
+                  </p>
+                </button>
+              </div>
+            </section>
+
+            {/* Allowed Viewers Filter (shown when Private is active) */}
+            {visibilityDraft === 'private' && (
+              <section className="bg-white rounded-3xl border border-slate-200/80 p-6 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">Who Can See &amp; Chat With You</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Only selected people can view your account and message history.
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-[#EEF1FF] text-[#435DF9] text-xs font-bold shrink-0 tabular-nums">
+                    {allowedDraft.length} selected
+                  </span>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={privacyFilter}
+                    onChange={(e) => setPrivacyFilter(e.target.value)}
+                    placeholder="Filter people by name, division, or company..."
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400"
+                  />
+                </div>
+
+                <div className="max-h-[320px] overflow-y-auto divide-y divide-slate-100 rounded-2xl border border-slate-100">
+                  {privacyCandidates.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-slate-400">
+                      No matching users found.
+                    </div>
+                  ) : (
+                    privacyCandidates.map((member) => {
+                      const isAllowed = allowedDraft.includes(member.uid);
+                      return (
+                        <button
+                          key={member.uid}
+                          type="button"
+                          onClick={() => toggleAllowedViewer(member.uid)}
+                          className={`w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors ${
+                            isAllowed ? 'bg-[#EEF1FF]/50' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <Avatar src={member.photoUrl} name={member.name} size="sm" />
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900 truncate">
+                                {member.name}
+                              </p>
+                              <p className="text-xs text-slate-500 truncate">
+                                {member.division}
+                                {member.company ? ` · ${member.company}` : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <span
+                            className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 ${
+                              isAllowed
+                                ? 'bg-[#435DF9] text-white'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {isAllowed ? 'Allowed ✓' : 'Select'}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </section>
+            )}
+
+            <button
+              type="button"
+              disabled={privacySaving}
+              onClick={() => void handleSavePrivacy()}
+              className="w-full min-h-[52px] rounded-2xl bg-[#435DF9] hover:bg-[#3249D6] text-white text-sm font-bold shadow-sm transition-colors disabled:opacity-60"
+            >
+              {privacySaving ? 'Saving Privacy Settings...' : 'Save Privacy Settings'}
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 min-h-screen bg-[#F5F6FA] flex flex-col">
@@ -468,7 +724,36 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
           </section>
 
-          {/* 4. Plain Log out card with black text */}
+          {/* 4. Privacy Menu Card (opens Privacy sub-page) */}
+          <button
+            type="button"
+            onClick={() => {
+              setPrivacyNotice('');
+              setPrivacyPageOpen(true);
+            }}
+            className="w-full bg-white hover:bg-slate-50 rounded-3xl border border-slate-200/80 px-6 py-4 flex items-center justify-between gap-4 text-left transition-colors"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-10 h-10 rounded-2xl bg-[#EEF1FF] text-[#435DF9] flex items-center justify-center shrink-0">
+                {profile.visibility === 'private' ? (
+                  <Lock className="w-4 h-4" />
+                ) : (
+                  <Globe className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900">Privacy</p>
+                <p className="text-xs text-slate-500 truncate">
+                  {profile.visibility === 'private'
+                    ? `Private · ${(profile.allowedViewerIds || []).length} allowed`
+                    : 'Public · Visible to everyone'}
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+          </button>
+
+          {/* 5. Plain Log out card with black text */}
           <button
             type="button"
             onClick={onLogout}

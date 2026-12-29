@@ -49,7 +49,7 @@ service cloud.firestore {
           'uid', 'name', 'division', 'phone', 'email', 'onboardingCompleted', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'name', 'division', 'company', 'phone', 'email', 'jobTitle', 'photoUrl', 'onboardingCompleted', 'createdAt', 'updatedAt'
+          'uid', 'name', 'division', 'company', 'phone', 'email', 'jobTitle', 'photoUrl', 'visibility', 'allowedViewerIds', 'onboardingCompleted', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.uid == request.auth.uid
@@ -61,6 +61,8 @@ service cloud.firestore {
         && isValidString(data.email, 3, 160)
         && (!('jobTitle' in data) || isValidString(data.jobTitle, 0, 80))
         && (!('photoUrl' in data) || isValidString(data.photoUrl, 0, 200000))
+        && (!('visibility' in data) || data.visibility in ['public', 'private'])
+        && (!('allowedViewerIds' in data) || isValidStringList(data.allowedViewerIds, 0, 50))
         && data.onboardingCompleted is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -71,7 +73,7 @@ service cloud.firestore {
           'uid', 'name', 'division', 'online', 'lastSeen', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'name', 'division', 'company', 'jobTitle', 'photoUrl', 'online', 'lastSeen', 'updatedAt'
+          'uid', 'name', 'division', 'company', 'jobTitle', 'photoUrl', 'visibility', 'allowedViewerIds', 'online', 'lastSeen', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.uid == request.auth.uid
@@ -80,6 +82,8 @@ service cloud.firestore {
         && (!('company' in data) || isValidString(data.company, 0, 100))
         && (!('jobTitle' in data) || isValidString(data.jobTitle, 0, 80))
         && (!('photoUrl' in data) || isValidString(data.photoUrl, 0, 200000))
+        && (!('visibility' in data) || data.visibility in ['public', 'private'])
+        && (!('allowedViewerIds' in data) || isValidStringList(data.allowedViewerIds, 0, 50))
         && data.online is bool
         && isValidString(data.lastSeen, 1, 64)
         && data.updatedAt is timestamp;
@@ -235,7 +239,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'division', 'company', 'phone', 'email', 'jobTitle', 'photoUrl', 'onboardingCompleted', 'updatedAt'
+          'name', 'division', 'company', 'phone', 'email', 'jobTitle', 'photoUrl', 'visibility', 'allowedViewerIds', 'onboardingCompleted', 'updatedAt'
         ]);
       allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
 
@@ -281,7 +285,7 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'division', 'company', 'jobTitle', 'photoUrl', 'online', 'lastSeen', 'updatedAt'
+          'name', 'division', 'company', 'jobTitle', 'photoUrl', 'visibility', 'allowedViewerIds', 'online', 'lastSeen', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
     }

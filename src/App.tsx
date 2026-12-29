@@ -60,9 +60,11 @@ import {
   applyCommunityMemberAction,
   applyLeaveCommunity,
   canDeleteTask,
+  canViewDirectoryMember,
   computeExpiryIso,
   DEFAULT_DIVISIONS,
   getTodayIso,
+  isThreadVisibleToUser,
   makeContactRequestId,
   makeDirectChatId,
   makeId,
@@ -780,7 +782,10 @@ function FlowWorkspaceApp() {
             if (change.type !== 'added' && change.type !== 'modified') continue;
             const nextThread = loadedById.get(change.doc.id);
             if (!nextThread) continue;
-            if (!isLocalMutationSuppressed(`chat:${nextThread.id}`)) {
+            if (
+              !isLocalMutationSuppressed(`chat:${nextThread.id}`) &&
+              isThreadVisibleToUser(nextThread, activeUid, directoryMapRef.current)
+            ) {
               const event = classifyChatThreadNotification(
                 prevChatsMap.get(nextThread.id),
                 nextThread,
@@ -862,7 +867,10 @@ function FlowWorkspaceApp() {
             if (change.type !== 'added' && change.type !== 'modified') continue;
             const nextReq = reqById.get(change.doc.id);
             if (!nextReq) continue;
-            if (!isLocalMutationSuppressed(`req:${nextReq.id}`)) {
+            const peerUid = nextReq.fromUid === activeUid ? nextReq.toUid : nextReq.fromUid;
+            const peerMember = directoryMapRef.current.get(peerUid);
+            const peerVisible = !peerMember || canViewDirectoryMember(peerMember, activeUid);
+            if (!isLocalMutationSuppressed(`req:${nextReq.id}`) && peerVisible) {
               const event = classifyContactRequestNotification(
                 prevRequestsMap.get(nextReq.id),
                 nextReq,
@@ -1433,6 +1441,8 @@ function FlowWorkspaceApp() {
       email: (firebaseUser.email || '').slice(0, 160),
       jobTitle: 'Workspace Member',
       photoUrl: (firebaseUser.photoURL || '').slice(0, 200000),
+      visibility: 'public',
+      allowedViewerIds: [],
       onboardingCompleted: true,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -1452,6 +1462,8 @@ function FlowWorkspaceApp() {
         company: newProfile.company,
         jobTitle: newProfile.jobTitle,
         photoUrl: newProfile.photoUrl,
+        visibility: 'public',
+        allowedViewerIds: [],
         online: true,
         lastSeen: 'Online',
         updatedAt: serverTimestamp(),
@@ -1484,6 +1496,8 @@ function FlowWorkspaceApp() {
               division: updated.division,
               company: updated.company,
               photoUrl: updated.photoUrl,
+              visibility: updated.visibility ?? m.visibility ?? 'public',
+              allowedViewerIds: updated.allowedViewerIds ?? m.allowedViewerIds ?? [],
               phone: updated.phone,
               email: updated.email,
             }
@@ -1502,6 +1516,8 @@ function FlowWorkspaceApp() {
         division: updated.division,
         company: updated.company,
         photoUrl: updated.photoUrl,
+        visibility: updated.visibility === 'private' ? 'private' : 'public',
+        allowedViewerIds: updated.visibility === 'private' ? updated.allowedViewerIds || [] : [],
         updatedAt: serverTimestamp(),
       });
       await batch.commit();
@@ -2327,12 +2343,44 @@ function FlowWorkspaceApp() {
     [threads, firebaseUser]
   );
 
+  const directoryLookupMap = useMemo(
+    () => new Map(directory.map((m) => [m.uid, m])),
+    [directory]
+  );
+
+  const visibleDirectory = useMemo(() => {
+    const uid = profile?.uid || activeUid || '';
+    return directory.filter((m) => canViewDirectoryMember(m, uid));
+  }, [directory, profile?.uid, activeUid]);
+
+  const visibleThreads = useMemo(() => {
+    const uid = profile?.uid || activeUid || '';
+    return threads.filter((t) => isThreadVisibleToUser(t, uid, directoryLookupMap));
+  }, [threads, directoryLookupMap, profile?.uid, activeUid]);
+
+  const visibleConnectedUids = useMemo(() => {
+    const uid = profile?.uid || activeUid || '';
+    return connectedUids.filter((peerUid) => {
+      const peer = directoryLookupMap.get(peerUid);
+      return !peer || canViewDirectoryMember(peer, uid);
+    });
+  }, [connectedUids, directoryLookupMap, profile?.uid, activeUid]);
+
+  const visibleContactRequests = useMemo(() => {
+    const uid = profile?.uid || activeUid || '';
+    return contactRequests.filter((req) => {
+      const peerUid = req.fromUid === uid ? req.toUid : req.fromUid;
+      const peer = directoryLookupMap.get(peerUid);
+      return !peer || canViewDirectoryMember(peer, uid);
+    });
+  }, [contactRequests, directoryLookupMap, profile?.uid, activeUid]);
+
   const unreadMessagesCount = useMemo(
     () =>
-      threads
+      visibleThreads
         .filter((t) => !t.archivedBy.includes(profile?.uid || ''))
         .reduce((acc, t) => acc + (t.unreadCount || 0), 0),
-    [threads, profile?.uid]
+    [visibleThreads, profile?.uid]
   );
 
   const selectedTaskDetail = useMemo(
@@ -2426,8 +2474,8 @@ function FlowWorkspaceApp() {
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
             tasks={tasks}
-            directory={directory}
-            connectedUids={connectedUids}
+            directory={visibleDirectory}
+            connectedUids={visibleConnectedUids}
             divisions={divisions}
             onAddDivision={(divName) =>
               setDivisions((prev) => {
@@ -2469,7 +2517,7 @@ function FlowWorkspaceApp() {
             onSelectDate={setSelectedDate}
             tasks={tasks}
             notesByTask={notesByTask}
-            directory={directory}
+            directory={visibleDirectory}
             onOpenTaskDetail={(task) => setSelectedTaskDetailId(task.id)}
             onNavigateView={navigateToView}
             onOpenNav={() => setMobileNavOpen(true)}
@@ -2481,8 +2529,8 @@ function FlowWorkspaceApp() {
           <TodaysTaskView
             currentUid={profile.uid}
             tasks={tasks}
-            directory={directory}
-            connectedUids={connectedUids}
+            directory={visibleDirectory}
+            connectedUids={visibleConnectedUids}
             onNavigateView={navigateToView}
             onOpenNav={() => setMobileNavOpen(true)}
             onOpenNewTask={() => navigateToView('schedule')}
@@ -2497,12 +2545,12 @@ function FlowWorkspaceApp() {
         {activeView === 'messages' && (
           <MessagesView
             currentUid={profile.uid}
-            threads={threads}
+            threads={visibleThreads}
             messagesByChat={messagesByChat}
-            directory={directory}
+            directory={visibleDirectory}
             contacts={contacts}
-            connectedUids={connectedUids}
-            contactRequests={contactRequests}
+            connectedUids={visibleConnectedUids}
+            contactRequests={visibleContactRequests}
             onOpenNav={() => setMobileNavOpen(true)}
             onNavigateView={navigateToView}
             onStartDirectChat={handleStartDirectChat}
@@ -2527,11 +2575,13 @@ function FlowWorkspaceApp() {
         {activeView === 'profile' && (
           <ProfileView
             profile={profile}
+            directory={visibleDirectory}
             onUpdateProfile={handleUpdateProfile}
             onUpdateCredentials={handleUpdateCredentials}
             onSendResetEmail={handleSendResetEmail}
             onLogout={handleLogout}
             onOpenNav={() => setMobileNavOpen(true)}
+            registerOverlayBackHandler={registerOverlayBackHandler}
           />
         )}
       </div>
@@ -2542,7 +2592,7 @@ function FlowWorkspaceApp() {
           currentUid={profile.uid}
           currentUserName={profile.name}
           notes={notesByTask[selectedTaskDetail.id] || []}
-          directory={directory}
+          directory={visibleDirectory}
           onClose={() => setSelectedTaskDetailId(null)}
           onUpdateStatus={handleUpdateTaskStatus}
           onDeleteTask={handleDeleteTask}

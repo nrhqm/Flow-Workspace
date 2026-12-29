@@ -318,4 +318,52 @@ describe('Flow Workspace Pure Logic', () => {
       photoUrl: 'https://img/group.jpg',
     });
   });
+
+  it('hides private accounts and their direct chat history from non-allowed viewers', async () => {
+    const { canViewDirectoryMember, isThreadVisibleToUser } = await import('./workspaceLogic.ts');
+    const privateMember = {
+      uid: 'uid_private',
+      visibility: 'private' as const,
+      allowedViewerIds: ['uid_allowed'],
+    };
+    const publicMember = {
+      uid: 'uid_public',
+      visibility: 'public' as const,
+      allowedViewerIds: [],
+    };
+    const memberMap = new Map<
+      string,
+      { uid: string; visibility: 'public' | 'private'; allowedViewerIds: string[] }
+    >([
+      ['uid_private', privateMember],
+      ['uid_public', publicMember],
+    ]);
+
+    assert.equal(canViewDirectoryMember(privateMember, 'uid_private'), true);
+    assert.equal(canViewDirectoryMember(privateMember, 'uid_allowed'), true);
+    assert.equal(canViewDirectoryMember(privateMember, 'uid_stranger'), false);
+    assert.equal(canViewDirectoryMember(publicMember, 'uid_stranger'), true);
+
+    const dmWithPrivate = {
+      type: 'direct' as const,
+      memberIds: ['uid_private', 'uid_stranger'],
+    };
+    assert.equal(isThreadVisibleToUser(dmWithPrivate, 'uid_stranger', memberMap), false);
+    assert.equal(
+      isThreadVisibleToUser(
+        { type: 'direct', memberIds: ['uid_private', 'uid_allowed'] },
+        'uid_allowed',
+        memberMap
+      ),
+      true
+    );
+    assert.equal(
+      isThreadVisibleToUser(
+        { type: 'community', memberIds: ['uid_private', 'uid_stranger'] },
+        'uid_stranger',
+        memberMap
+      ),
+      true
+    );
+  });
 });

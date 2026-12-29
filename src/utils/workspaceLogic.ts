@@ -608,3 +608,33 @@ export function resolveThreadDisplay(
   };
 }
 
+/**
+ * Checks whether a directory member is visible to the current viewer.
+ * Private accounts are completely hidden except to themselves and UIDs in allowedViewerIds.
+ */
+export function canViewDirectoryMember(
+  member: Pick<DirectoryMember, 'uid' | 'visibility' | 'allowedViewerIds'>,
+  viewerUid: string
+): boolean {
+  if (!member.uid || member.uid === viewerUid) return true;
+  if (member.visibility !== 'private') return true;
+  return Array.isArray(member.allowedViewerIds) && member.allowedViewerIds.includes(viewerUid);
+}
+
+/**
+ * Checks whether a chat thread should be visible to the current viewer.
+ * Direct chats with a private user who has not allowed the viewer are completely hidden.
+ */
+export function isThreadVisibleToUser(
+  thread: Pick<ChatThread, 'type' | 'memberIds'>,
+  viewerUid: string,
+  memberMap: ReadonlyMap<string, Pick<DirectoryMember, 'uid' | 'visibility' | 'allowedViewerIds'>>
+): boolean {
+  if (thread.type !== 'direct') return true;
+  const otherUid = thread.memberIds.find((id) => id !== viewerUid);
+  if (!otherUid) return true;
+  const peer = memberMap.get(otherUid);
+  if (!peer) return true;
+  return canViewDirectoryMember(peer, viewerUid);
+}
+

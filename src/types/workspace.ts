@@ -6,6 +6,8 @@ export type MessageKind = 'text' | 'file' | 'link' | 'image' | 'voice';
 
 export type MessageReceiptStatus = 'sent' | 'delivered' | 'read';
 
+export type AccountVisibility = 'public' | 'private';
+
 export interface UserProfile {
   uid: string;
   name: string;
@@ -15,6 +17,8 @@ export interface UserProfile {
   email: string;
   jobTitle: string;
   photoUrl: string;
+  visibility?: AccountVisibility;
+  allowedViewerIds?: string[];
   onboardingCompleted: boolean;
   createdAt: string;
   updatedAt: string;
@@ -27,6 +31,8 @@ export interface DirectoryMember {
   company: string;
   jobTitle: string;
   photoUrl: string;
+  visibility?: AccountVisibility;
+  allowedViewerIds?: string[];
   online: boolean;
   lastSeen: string;
   phone?: string;
