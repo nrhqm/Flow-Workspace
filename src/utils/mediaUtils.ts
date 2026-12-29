@@ -111,19 +111,86 @@ export async function downloadImageInOriginalFormat(options: {
   }
 }
 
+function dataUrlToBlob(dataUrl: string): { blob: Blob; mimeType: string } | null {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (!dataUrl.startsWith('data:') || commaIdx < 0) return null;
+    const header = dataUrl.slice(5, commaIdx);
+    const mimeType = header.split(';')[0] || 'application/octet-stream';
+    const base64 = dataUrl.slice(commaIdx + 1);
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return { blob: new Blob([bytes], { type: mimeType }), mimeType };
+  } catch {
+    return null;
+  }
+}
+
 export function triggerAnchorDownload(href: string, filename: string): void {
   const safeName = sanitizeFilename(filename);
+
+  // Use native Android MediaStore bridge inside APK WebView where <a download> is ignored
+  const nativeBridge = (
+    window as unknown as {
+      FlowNative?: {
+        saveDownloadFile?: (filename: string, mimeType: string, dataUrlOrBase64: string) => boolean;
+      };
+    }
+  ).FlowNative;
+
+  if (href.startsWith('data:') && typeof nativeBridge?.saveDownloadFile === 'function') {
+    const commaIdx = href.indexOf(',');
+    const mimeType =
+      commaIdx > 5 ? href.slice(5, commaIdx).split(';')[0] || 'application/octet-stream' : 'application/octet-stream';
+    if (nativeBridge.saveDownloadFile(safeName, mimeType, href)) {
+      return;
+    }
+  }
+  if (href.startsWith('blob:') && typeof nativeBridge?.saveDownloadFile === 'function') {
+    void fetch(href)
+      .then((res) => res.blob())
+      .then((blob) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            nativeBridge.saveDownloadFile?.(safeName, blob.type || 'application/octet-stream', reader.result);
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(() => {});
+    return;
+  }
+
+  let targetHref = href;
+  let objectUrlToRevoke: string | null = null;
+  if (href.startsWith('data:')) {
+    const converted = dataUrlToBlob(href);
+    if (converted) {
+      objectUrlToRevoke = URL.createObjectURL(converted.blob);
+      targetHref = objectUrlToRevoke;
+    }
+  }
+
   const a = document.createElement('a');
-  a.href = href;
+  a.href = targetHref;
   a.download = safeName;
+  a.rel = 'noopener noreferrer';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+
+  if (objectUrlToRevoke) {
+    setTimeout(() => URL.revokeObjectURL(objectUrlToRevoke!), 5000);
+  }
 }
 
 export function downloadDocumentBlob(filename: string, url: string): void {
   const safeName = sanitizeFilename(filename);
-  if (isSafeDownloadDataUrl(url)) {
+  if (isSafeDownloadDataUrl(url) || url.startsWith('https://')) {
     triggerAnchorDownload(url, safeName);
     return;
   }

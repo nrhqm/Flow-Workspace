@@ -329,20 +329,39 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
         setTimeout(() => setMicNotice(''), 4000);
       }
     } else {
-      const isExcel = guard.detectedKind === 'excel';
-      await onSendMessage({
-        chatId: thread.id,
-        text: guard.sanitizedName,
-        kind: 'file',
-        attachment: {
-          name: guard.sanitizedName,
-          mimeType: isExcel
-            ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-            : 'application/pdf',
-          sizeLabel: formatFileSize(file.size),
-          url: '#chat-doc',
-        },
-      });
+      if (file.size > 550 * 1024) {
+        setMicNotice('File size exceeds 550 KB limit for direct chat sharing.');
+        setTimeout(() => setMicNotice(''), 4500);
+        e.target.value = '';
+        return;
+      }
+      try {
+        const docDataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => reject(new Error('Failed to read file.'));
+          reader.readAsDataURL(file);
+        });
+        const isExcel = guard.detectedKind === 'excel';
+        await onSendMessage({
+          chatId: thread.id,
+          text: guard.sanitizedName,
+          kind: 'file',
+          attachment: {
+            name: guard.sanitizedName,
+            mimeType:
+              file.type ||
+              (isExcel
+                ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                : 'application/pdf'),
+            sizeLabel: formatFileSize(file.size),
+            url: docDataUrl,
+          },
+        });
+      } catch {
+        setMicNotice('Unable to read this file. Please try another PDF or Excel document.');
+        setTimeout(() => setMicNotice(''), 4000);
+      }
     }
     e.target.value = '';
   };

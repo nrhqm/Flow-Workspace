@@ -872,13 +872,25 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
+import android.widget.Toast;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.Person;
 import androidx.core.app.RemoteInput;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 
 public class FlowNativeBridge {
     private final Context appContext;
@@ -1060,6 +1072,69 @@ public class FlowNativeBridge {
     @JavascriptInterface
     public boolean startGoogleSignIn() {
         return MainActivity.launchNativeGoogleSignIn();
+    }
+
+    @JavascriptInterface
+    public boolean saveDownloadFile(String filename, String mimeType, String dataUrlOrBase64) {
+        if (dataUrlOrBase64 == null || dataUrlOrBase64.isEmpty()) {
+            return false;
+        }
+        try {
+            String cleanName = (filename == null || filename.trim().isEmpty())
+                ? "flow-attachment"
+                : filename.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+            String resolvedMime = (mimeType == null || mimeType.trim().isEmpty())
+                ? "application/octet-stream"
+                : mimeType.trim();
+
+            String payload = dataUrlOrBase64;
+            int commaIdx = payload.indexOf(',');
+            if (payload.startsWith("data:") && commaIdx > 0) {
+                String header = payload.substring(5, commaIdx);
+                int semiIdx = header.indexOf(';');
+                if (semiIdx > 0) {
+                    resolvedMime = header.substring(0, semiIdx);
+                }
+                payload = payload.substring(commaIdx + 1);
+            }
+
+            byte[] bytes = Base64.decode(payload, Base64.DEFAULT);
+            if (bytes == null || bytes.length == 0) {
+                return false;
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, cleanName);
+                values.put(MediaStore.Downloads.MIME_TYPE, resolvedMime);
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                ContentResolver resolver = appContext.getContentResolver();
+                Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) return false;
+                try (OutputStream out = resolver.openOutputStream(uri)) {
+                    if (out == null) return false;
+                    out.write(bytes);
+                    out.flush();
+                }
+            } else {
+                File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (dir != null && !dir.exists()) {
+                    dir.mkdirs();
+                }
+                File outFile = new File(dir, cleanName);
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    fos.write(bytes);
+                    fos.flush();
+                }
+            }
+
+            new Handler(Looper.getMainLooper()).post(() ->
+                Toast.makeText(appContext, "Saved to Downloads: " + cleanName, Toast.LENGTH_SHORT).show()
+            );
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 }
 `
