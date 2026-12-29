@@ -82,6 +82,8 @@ jobs:
           mkdir -p dist-apk
           cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/FlowWorkspace.apk
           ls -lh dist-apk/FlowWorkspace.apk
+          echo "=== APK Signing Certificate (copy SHA1 to Firebase Console Android App if using Native Google Picker) ==="
+          keytool -printcert -jarfile dist-apk/FlowWorkspace.apk | grep -E "SHA1:|SHA256:" || true
 
       - name: Upload FlowWorkspace.apk artifact
         uses: actions/upload-artifact@v4

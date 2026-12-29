@@ -1056,6 +1056,11 @@ public class FlowNativeBridge {
     public String consumeLaunchAction() {
         return FlowNativeStore.consumeLaunchAction(appContext);
     }
+
+    @JavascriptInterface
+    public boolean startGoogleSignIn() {
+        return MainActivity.launchNativeGoogleSignIn();
+    }
 }
 `
 );
@@ -1090,7 +1095,15 @@ import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import com.getcapacitor.BridgeActivity;
+import com.google.android.gms.auth.api.signin.GoogleSignIn;
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.google.android.gms.auth.api.signin.GoogleSignInClient;
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.tasks.Task;
 import java.lang.ref.WeakReference;
 import org.json.JSONObject;
 
@@ -1099,8 +1112,43 @@ public class MainActivity extends BridgeActivity {
     public static final String ACTION_OPEN_TODAY = "com.eightstudio.flowworkspace.ACTION_OPEN_TODAY";
     public static final String ACTION_OPEN_TASK = "com.eightstudio.flowworkspace.ACTION_OPEN_TASK";
     public static final String ACTION_OPEN_CHAT = "com.eightstudio.flowworkspace.ACTION_OPEN_CHAT";
+    private static final String FIREBASE_WEB_CLIENT_ID = "523303812163-e5c5uhsfkpmek2igtlsrmh5tgkimm4fk.apps.googleusercontent.com";
 
     private static WeakReference<MainActivity> activeInstance = new WeakReference<>(null);
+    private GoogleSignInClient googleSignInClient;
+    private ActivityResultLauncher<Intent> googleSignInLauncher;
+
+    public static boolean launchNativeGoogleSignIn() {
+        MainActivity act = activeInstance.get();
+        if (act == null || act.googleSignInClient == null || act.googleSignInLauncher == null) {
+            return false;
+        }
+        act.runOnUiThread(() -> {
+            act.googleSignInClient.signOut().addOnCompleteListener(act, task -> {
+                Intent signInIntent = act.googleSignInClient.getSignInIntent();
+                act.googleSignInLauncher.launch(signInIntent);
+            });
+        });
+        return true;
+    }
+
+    private void dispatchGoogleAuthResult(String idToken, int errorCode, String errorMessage) {
+        if (this.bridge == null || this.bridge.getWebView() == null) return;
+        try {
+            JSONObject detail = new JSONObject();
+            if (idToken != null && !idToken.isEmpty()) {
+                detail.put("idToken", idToken);
+            } else {
+                detail.put("code", errorCode);
+                detail.put("error", errorMessage != null ? errorMessage : "Google Sign-In failed");
+            }
+            final String js = "window.dispatchEvent(new CustomEvent('flow:native-google-auth', { detail: "
+                + detail.toString() + " }));";
+            final WebView wv = this.bridge.getWebView();
+            wv.post(() -> wv.evaluateJavascript(js, null));
+        } catch (Exception ignored) {
+        }
+    }
 
     public static void notifyWebViewNativeSync() {
         MainActivity act = activeInstance.get();
@@ -1142,6 +1190,31 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         activeInstance = new WeakReference<>(this);
         captureIntentAction(getIntent());
+
+        GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestIdToken(FIREBASE_WEB_CLIENT_ID)
+            .requestEmail()
+            .build();
+        googleSignInClient = GoogleSignIn.getClient(this, gso);
+        googleSignInLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                try {
+                    Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(result.getData());
+                    GoogleSignInAccount account = task.getResult(ApiException.class);
+                    String idToken = account != null ? account.getIdToken() : null;
+                    if (idToken != null && !idToken.isEmpty()) {
+                        dispatchGoogleAuthResult(idToken, 0, null);
+                    } else {
+                        dispatchGoogleAuthResult(null, -1, "No Google ID token returned");
+                    }
+                } catch (ApiException e) {
+                    dispatchGoogleAuthResult(null, e.getStatusCode(), e.getMessage());
+                } catch (Exception e) {
+                    dispatchGoogleAuthResult(null, -1, e.getMessage());
+                }
+            }
+        );
 
         if (this.bridge != null && this.bridge.getWebView() != null) {
             final WebView webView = this.bridge.getWebView();
@@ -1548,6 +1621,19 @@ if (fs.existsSync(manifestPath)) {
   }
 
   fs.writeFileSync(manifestPath, manifest);
+}
+
+// 7. Add Google Play Services Auth dependency to android/app/build.gradle for Native Google Account Picker
+const appBuildGradlePath = path.join(androidDir, 'app', 'build.gradle');
+if (fs.existsSync(appBuildGradlePath)) {
+  let gradle = fs.readFileSync(appBuildGradlePath, 'utf8');
+  if (!gradle.includes('play-services-auth')) {
+    gradle = gradle.replace(
+      /dependencies\s*\{/,
+      `dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.2.0'`
+    );
+    fs.writeFileSync(appBuildGradlePath, gradle);
+  }
 }
 
 console.log(

@@ -8,10 +8,12 @@ import { Capacitor } from '@capacitor/core';
 import {
   createUserWithEmailAndPassword,
   getRedirectResult,
+  GoogleAuthProvider,
   onAuthStateChanged,
   reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -1084,8 +1086,57 @@ function FlowWorkspaceApp() {
     setAuthError(null);
     setAuthLoading(true);
     try {
-      // Primary path: signInWithPopup works across Desktop, Mobile Web, AND our native Android
-      // multi-window OAuth Dialog WebView without cross-domain 3rd-party storage partitioning issues.
+      // 1. Native Android Google Account Picker (shows accounts already signed into the phone)
+      const nativeBridge = (window as unknown as {
+        FlowNative?: { startGoogleSignIn?: () => boolean };
+      }).FlowNative;
+      if (Capacitor.isNativePlatform() && typeof nativeBridge?.startGoogleSignIn === 'function') {
+        const nativeResult = await new Promise<{
+          idToken?: string;
+          code?: number;
+          error?: string;
+        }>((resolve) => {
+          let settled = false;
+          const onEvent = (ev: Event) => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener('flow:native-google-auth', onEvent);
+            window.clearTimeout(timeoutId);
+            const detail = (ev as CustomEvent<{ idToken?: string; code?: number; error?: string }>)
+              .detail;
+            resolve(detail || { error: 'Google Sign-In failed' });
+          };
+          const timeoutId = window.setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener('flow:native-google-auth', onEvent);
+            resolve({ code: -2, error: 'Timed out waiting for Google account picker' });
+          }, 60_000);
+
+          window.addEventListener('flow:native-google-auth', onEvent);
+          const launched = nativeBridge.startGoogleSignIn?.();
+          if (!launched) {
+            settled = true;
+            window.removeEventListener('flow:native-google-auth', onEvent);
+            window.clearTimeout(timeoutId);
+            resolve({ code: 10, error: 'Native Google Sign-In unavailable' });
+          }
+        });
+
+        if (nativeResult.idToken) {
+          const credential = GoogleAuthProvider.credential(nativeResult.idToken);
+          await signInWithCredential(auth, credential);
+          return;
+        }
+        // 12501 = user cancelled the native account picker
+        if (nativeResult.code === 12501) {
+          setAuthError('Google sign-in was cancelled.');
+          return;
+        }
+        // If code 10 (SHA-1 not yet registered in Firebase Console), fall through to WebView OAuth popup
+      }
+
+      // 2. Web & Fallback OAuth popup
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
       const code = (error as { code?: string })?.code || '';
