@@ -14,50 +14,77 @@ export interface ConvertedWebpResult {
  * while recording original dimensions and MIME type so downloads restore the original format.
  */
 export async function convertImageFileToWebp(file: File): Promise<ConvertedWebpResult> {
-  const originalMimeType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-  const objectUrl = URL.createObjectURL(file);
+  const originalMimeType =
+    file.type === 'image/png'
+      ? 'image/png'
+      : file.type === 'image/webp'
+        ? 'image/webp'
+        : 'image/jpeg';
 
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Failed to load image file.'));
-      el.src = objectUrl;
-    });
+  // Read via FileReader.readAsDataURL to avoid Android WebView content:// blob URL races
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.readAsDataURL(file);
+  });
+  if (!rawDataUrl) {
+    throw new Error('Empty image data.');
+  }
 
-    const originalWidth = img.naturalWidth || 800;
-    const originalHeight = img.naturalHeight || 800;
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Failed to load image file.'));
+    el.src = rawDataUrl;
+  });
+  if (typeof img.decode === 'function') {
+    await img.decode().catch(() => {});
+  }
 
-    // Keep sharp preview capped at 1280px max edge so Firestore document stays compact
-    const maxEdge = 1280;
-    const scale = Math.min(1, maxEdge / Math.max(originalWidth, originalHeight));
-    const targetWidth = Math.max(1, Math.round(originalWidth * scale));
-    const targetHeight = Math.max(1, Math.round(originalHeight * scale));
+  const originalWidth = img.naturalWidth || 800;
+  const originalHeight = img.naturalHeight || 800;
 
-    const canvas = document.createElement('canvas');
-    canvas.width = targetWidth;
-    canvas.height = targetHeight;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Canvas 2D context is unavailable.');
-    }
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-
-    const webpDataUrl = canvas.toDataURL('image/webp', 0.86);
-    const approxBytes = Math.round((webpDataUrl.length * 3) / 4);
-
+  // Keep small images/screenshots (<= 180 KB) untouched to preserve crispness and avoid blank canvas issues
+  if (file.size <= 180 * 1024 && rawDataUrl.startsWith('data:image/')) {
     return {
-      webpDataUrl,
+      webpDataUrl: rawDataUrl,
       originalMimeType,
       originalWidth,
       originalHeight,
-      sizeLabel: formatFileSize(approxBytes),
+      sizeLabel: formatFileSize(file.size),
     };
-  } finally {
-    URL.revokeObjectURL(objectUrl);
   }
+
+  // Keep sharp preview capped at 1280px max edge so Firestore document stays compact
+  const maxEdge = 1280;
+  const scale = Math.min(1, maxEdge / Math.max(originalWidth, originalHeight));
+  const targetWidth = Math.max(1, Math.round(originalWidth * scale));
+  const targetHeight = Math.max(1, Math.round(originalHeight * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas 2D context is unavailable.');
+  }
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, targetWidth, targetHeight);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+  const webpDataUrl = canvas.toDataURL('image/webp', 0.86);
+  const approxBytes = Math.round((webpDataUrl.length * 3) / 4);
+
+  return {
+    webpDataUrl,
+    originalMimeType,
+    originalWidth,
+    originalHeight,
+    sizeLabel: formatFileSize(approxBytes),
+  };
 }
 
 /**
