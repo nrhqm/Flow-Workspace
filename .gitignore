@@ -1,9 +1,11 @@
 node_modules/
 build/
 dist/
+cloudflare-pages/
 dist-apk/
 dev-dist/
 android/
+.aistudio/
 .playwright-cli/
 coverage/
 .DS_Store

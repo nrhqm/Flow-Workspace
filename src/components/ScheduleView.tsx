@@ -10,6 +10,7 @@ import {
   MoreHorizontal,
   Plus,
   Search,
+  Share2,
   Upload,
   User as UserIcon,
   X,
@@ -31,6 +32,7 @@ import { convertImageFileToWebp } from '../utils/mediaUtils';
 import { Avatar, AvatarStack } from './Avatar';
 import { CustomDateTimePicker, CustomSelectDropdown, CustomTimePicker } from './CustomPickers';
 import { ModalPortal } from './ModalPortal';
+import { ShareTaskModal } from './ShareTaskModal';
 
 interface ScheduleViewProps {
   profile: UserProfile;
@@ -38,6 +40,7 @@ interface ScheduleViewProps {
   onSelectDate: (isoDate: string) => void;
   tasks: WorkspaceTask[];
   directory: DirectoryMember[];
+  connectedUids?: string[];
   divisions: string[];
   onAddDivision: (division: string) => void;
   onDeleteDivision: (division: string) => void;
@@ -54,8 +57,11 @@ interface ScheduleViewProps {
     attachments: TaskAttachment[];
   }) => Promise<void>;
   onOpenTaskDetail: (task: WorkspaceTask) => void;
+  onShareTask?: (taskId: string, nextMemberIds: string[]) => Promise<void>;
   onOpenNav: () => void;
   onOpenProfile: () => void;
+  externalOpenNewSchedule?: boolean;
+  onExternalOpenNewScheduleHandled?: () => void;
   registerOverlayBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
@@ -78,13 +84,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
   onSelectDate,
   tasks,
   directory,
+  connectedUids = [],
   divisions,
   onAddDivision,
   onDeleteDivision,
   onCreateTask,
   onOpenTaskDetail,
+  onShareTask,
   onOpenNav,
   onOpenProfile,
+  externalOpenNewSchedule,
+  onExternalOpenNewScheduleHandled,
   registerOverlayBackHandler,
 }) => {
   const [wizardStep, setWizardStep] = useState<'closed' | 'calendar' | 'details' | 'planning'>('closed');
@@ -150,6 +160,28 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
   const [attachmentNotice, setAttachmentNotice] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Long-press action sheet & Share modal on schedule cards
+  const [cardActionTask, setCardActionTask] = useState<WorkspaceTask | null>(null);
+  const [shareModalTask, setShareModalTask] = useState<WorkspaceTask | null>(null);
+  const cardLongPressTimerRef = useRef<number | null>(null);
+  const cardDidLongPressRef = useRef(false);
+
+  const startCardLongPress = (task: WorkspaceTask) => {
+    cardDidLongPressRef.current = false;
+    if (cardLongPressTimerRef.current) window.clearTimeout(cardLongPressTimerRef.current);
+    cardLongPressTimerRef.current = window.setTimeout(() => {
+      cardDidLongPressRef.current = true;
+      setCardActionTask(task);
+    }, 450);
+  };
+
+  const cancelCardLongPress = () => {
+    if (cardLongPressTimerRef.current) {
+      window.clearTimeout(cardLongPressTimerRef.current);
+      cardLongPressTimerRef.current = null;
+    }
+  };
+
   // Smooth horizontal drag/swipe on the date strip
   const stripRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<{ active: boolean; startX: number; scrollLeft: number; moved: boolean }>({
@@ -172,14 +204,22 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     []
   );
 
-  // Register Android back button handler for active wizard steps
+  // Register Android back button handler for active wizard steps & share sheet
   useEffect(() => {
     if (!registerOverlayBackHandler) return;
-    if (wizardStep === 'closed') {
+    if (wizardStep === 'closed' && !cardActionTask && !shareModalTask) {
       registerOverlayBackHandler(null);
       return;
     }
     registerOverlayBackHandler(() => {
+      if (shareModalTask) {
+        setShareModalTask(null);
+        return true;
+      }
+      if (cardActionTask) {
+        setCardActionTask(null);
+        return true;
+      }
       if (wizardStep === 'planning') {
         setWizardStep('details');
         return true;
@@ -192,7 +232,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       return true;
     });
     return () => registerOverlayBackHandler(null);
-  }, [wizardStep, registerOverlayBackHandler]);
+  }, [wizardStep, cardActionTask, shareModalTask, registerOverlayBackHandler]);
 
   // Center the active date pill in the horizontal strip whenever selectedDate changes
   useEffect(() => {
@@ -243,6 +283,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     setFormErrors({});
     setWizardStep('calendar');
   };
+
+  useEffect(() => {
+    if (!externalOpenNewSchedule) return;
+    openAddWizard();
+    onExternalOpenNewScheduleHandled?.();
+  }, [externalOpenNewSchedule]);
 
   const handleShiftDay = (deltaDays: number) => {
     const [y, m, d] = selectedDate.split('-').map(Number);
@@ -449,16 +495,27 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     );
   };
 
+  const connectedDirectory = useMemo(() => {
+    const allowed = new Set<string>([profile.uid, ...connectedUids]);
+    return directory
+      .filter((m) => allowed.has(m.uid))
+      .sort((a, b) => {
+        if (a.uid === profile.uid) return -1;
+        if (b.uid === profile.uid) return 1;
+        return a.name.localeCompare(b.name);
+      });
+  }, [directory, connectedUids, profile.uid]);
+
   const filteredDirectory = useMemo(() => {
     const q = memberQuery.trim().toLowerCase();
-    if (!q) return directory;
-    return directory.filter(
+    if (!q) return connectedDirectory;
+    return connectedDirectory.filter(
       (m) =>
         m.name.toLowerCase().includes(q) ||
         m.division.toLowerCase().includes(q) ||
         m.company.toLowerCase().includes(q)
     );
-  }, [directory, memberQuery]);
+  }, [connectedDirectory, memberQuery]);
 
   const firstName = profile.name.trim().split(/\s+/)[0] || 'Team';
 
@@ -633,7 +690,23 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                               <button
                                 key={task.id}
                                 type="button"
-                                onClick={() => onOpenTaskDetail(task)}
+                                onMouseDown={() => startCardLongPress(task)}
+                                onMouseUp={cancelCardLongPress}
+                                onMouseLeave={cancelCardLongPress}
+                                onTouchStart={() => startCardLongPress(task)}
+                                onTouchEnd={cancelCardLongPress}
+                                onTouchMove={cancelCardLongPress}
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  setCardActionTask(task);
+                                }}
+                                onClick={() => {
+                                  if (cardDidLongPressRef.current) {
+                                    cardDidLongPressRef.current = false;
+                                    return;
+                                  }
+                                  onOpenTaskDetail(task);
+                                }}
                                 className={`w-full max-w-full overflow-hidden text-left rounded-2xl p-3.5 sm:p-4 transition-all border flex items-start justify-between gap-2.5 ${
                                   task.status === 'on_hold'
                                     ? 'bg-slate-100 border-slate-200 text-slate-500'
@@ -723,18 +796,26 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
             <div className="bg-white rounded-3xl border border-slate-200/80 p-5">
               <h3 className="text-sm font-bold text-slate-900 mb-3">Workspace Members</h3>
-              <div className="space-y-3">
-                {directory.map((member) => (
+              <div className="space-y-3 max-h-[280px] overflow-y-auto pr-0.5">
+                {connectedDirectory.map((member) => (
                   <div key={member.uid} className="flex items-center gap-3">
                     <Avatar src={member.photoUrl} name={member.name} size="sm" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-slate-900 truncate">{member.name}</p>
+                      <p className="text-sm font-semibold text-slate-900 truncate">
+                        {member.name}
+                        {member.uid === profile.uid ? ' (You)' : ''}
+                      </p>
                       <p className="text-xs text-slate-500 truncate">
                         {member.division} · {member.jobTitle}
                       </p>
                     </div>
                   </div>
                 ))}
+                {connectedDirectory.length <= 1 && (
+                  <p className="text-xs text-slate-400 pt-1">
+                    Connect with teammates in Messages to see them here.
+                  </p>
+                )}
               </div>
             </div>
           </aside>
@@ -1268,7 +1349,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                           className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
                         />
                       </div>
-                      <div className="max-h-40 overflow-y-auto space-y-1">
+                      <div className="max-h-[276px] overflow-y-auto space-y-1 pr-0.5">
                         {filteredDirectory.map((member) => {
                           const picked = assignedMemberIds.includes(member.uid);
                           return (
@@ -1276,19 +1357,20 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                               key={member.uid}
                               type="button"
                               onClick={() => toggleMember(member.uid)}
-                              className="w-full px-2.5 py-2 rounded-xl hover:bg-white flex items-center justify-between gap-2 text-left"
+                              className="w-full h-[52px] px-2.5 rounded-xl hover:bg-white flex items-center justify-between gap-2 text-left shrink-0"
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <Avatar src={member.photoUrl} name={member.name} size="sm" />
                                 <div className="min-w-0">
                                   <p className="text-xs font-semibold text-slate-900 truncate">
                                     {member.name}
+                                    {member.uid === profile.uid ? ' (You)' : ''}
                                   </p>
                                   <p className="text-[11px] text-slate-500 truncate">{member.division}</p>
                                 </div>
                               </div>
                               <span
-                                className={`text-[11px] font-semibold ${
+                                className={`text-[11px] font-semibold shrink-0 ${
                                   picked ? 'text-[#435DF9]' : 'text-slate-400'
                                 }`}
                               >
@@ -1297,6 +1379,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                             </button>
                           );
                         })}
+                        {connectedDirectory.length <= 1 && !memberQuery.trim() && (
+                          <p className="text-[11px] text-slate-400 text-center py-2.5 px-2">
+                            Connect with teammates in Messages first to assign them to tasks.
+                          </p>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1336,6 +1423,77 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
             </div>
           </div>
         </ModalPortal>
+      )}
+      {/* Long-Press Action Sheet on Schedule Card */}
+      {cardActionTask && (
+        <ModalPortal>
+          <div
+            className="fixed inset-0 h-[100dvh] z-50 bg-white/75 backdrop-blur-md flex items-end sm:items-center justify-center p-4 touch-none animate-overlay-in"
+            onClick={() => setCardActionTask(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Schedule options for ${cardActionTask.title}`}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm bg-white border border-slate-200/80 rounded-3xl shadow-2xl overflow-hidden touch-auto overscroll-contain animate-sheet-up"
+            >
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <div className="min-w-0">
+                  <p className="text-xs text-slate-400">Schedule Options</p>
+                  <p className="text-sm font-bold text-slate-900 truncate">{cardActionTask.title}</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close schedule options"
+                  onClick={() => setCardActionTask(null)}
+                  className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-3 space-y-1.5">
+                {cardActionTask.creatorId === profile.uid && onShareTask && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = cardActionTask;
+                      setCardActionTask(null);
+                      setShareModalTask(target);
+                    }}
+                    className="w-full min-h-[48px] px-4 rounded-2xl hover:bg-[#EEF1FF] text-[#435DF9] text-sm font-semibold flex items-center gap-3"
+                  >
+                    <Share2 className="w-5 h-5" />
+                    <span>Share</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = cardActionTask;
+                    setCardActionTask(null);
+                    onOpenTaskDetail(target);
+                  }}
+                  className="w-full min-h-[48px] px-4 rounded-2xl hover:bg-slate-100 text-slate-800 text-sm font-semibold flex items-center gap-3"
+                >
+                  <MoreHorizontal className="w-5 h-5 text-slate-500" />
+                  <span>Open Details</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {shareModalTask && onShareTask && (
+        <ShareTaskModal
+          task={shareModalTask}
+          currentUid={profile.uid}
+          directory={directory}
+          connectedUids={connectedUids}
+          onClose={() => setShareModalTask(null)}
+          onSaveMembers={onShareTask}
+        />
       )}
     </div>
   );

@@ -242,7 +242,7 @@ service cloud.firestore {
       // Owner-Private Personal Contacts
       match /contacts/{contactId} {
         allow get: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
-        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow list: if isOwner(userId);
         allow create: if isVerified()
           && isValidId(userId)
           && isValidId(contactId)
@@ -267,14 +267,14 @@ service cloud.firestore {
 
     // 2. Non-PII Workspace Directory
     match /directory/{userId} {
-      allow get: if isVerified() && isValidId(userId);
-      allow list: if isVerified() && resource.data.uid is string;
-      allow create: if isVerified()
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn()
         && isValidId(userId)
         && isOwner(userId)
         && isValidDirectoryMember(incoming())
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isSignedIn()
         && isValidId(userId)
         && isOwner(userId)
         && isValidDirectoryMember(incoming())
@@ -283,7 +283,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'division', 'company', 'jobTitle', 'photoUrl', 'online', 'lastSeen', 'updatedAt'
         ]);
-      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
     }
 
     // 3. Collaborative Tasks (Schedule, Activity, Today's Task)
@@ -328,7 +328,6 @@ service cloud.firestore {
           && isValidId(noteId)
           && request.auth.uid in get(/databases/$(database)/documents/tasks/$(taskId)).data.memberIds;
         allow list: if isSignedIn()
-          && resource.data.taskId == taskId
           && request.auth.uid in get(/databases/$(database)/documents/tasks/$(taskId)).data.memberIds;
         allow create: if isVerified()
           && isValidId(taskId)
@@ -349,7 +348,7 @@ service cloud.firestore {
 
     // 4. Direct Chats & Community Groups
     match /chats/{chatId} {
-      allow get: if isSignedIn() && isValidId(chatId) && request.auth.uid in existing().memberIds;
+      allow get: if isSignedIn() && isValidId(chatId) && (resource == null || request.auth.uid in existing().memberIds);
       allow list: if isSignedIn() && request.auth.uid in resource.data.memberIds;
       allow create: if isVerified()
         && isValidId(chatId)
@@ -401,7 +400,6 @@ service cloud.firestore {
           && isValidId(messageId)
           && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds;
         allow list: if isSignedIn()
-          && resource.data.chatId == chatId
           && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds;
         allow create: if isVerified()
           && isValidId(chatId)
@@ -434,7 +432,7 @@ service cloud.firestore {
     match /contactRequests/{requestId} {
       allow get: if isSignedIn()
         && isValidId(requestId)
-        && request.auth.uid in existing().participantIds;
+        && (resource == null || request.auth.uid in existing().participantIds);
       allow list: if isSignedIn()
         && request.auth.uid in resource.data.participantIds;
       allow create: if isVerified()

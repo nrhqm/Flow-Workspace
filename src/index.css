@@ -43,6 +43,8 @@
   body,
   #root {
     height: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
     font-family: var(--font-sans);
     background-color: var(--surface-canvas);
     color: var(--ink-primary);
@@ -196,6 +198,64 @@
   animation: contentSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
+@keyframes splashBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes splashShapeRightIn {
+  from {
+    opacity: 0;
+    transform: translateX(48px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes splashShapeLeftIn {
+  from {
+    opacity: 0;
+    transform: translateX(-36px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes splashHeroUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-splash-backdrop {
+  animation: splashBackdropIn 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-splash-shape-right {
+  animation: splashShapeRightIn 520ms cubic-bezier(0.22, 1, 0.36, 1) 80ms backwards;
+}
+
+.animate-splash-shape-left {
+  animation: splashShapeLeftIn 520ms cubic-bezier(0.22, 1, 0.36, 1) 120ms backwards;
+}
+
+.animate-splash-hero {
+  animation: splashHeroUp 480ms cubic-bezier(0.22, 1, 0.36, 1) 140ms backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-overlay-in,
   .animate-sheet-up,
@@ -203,7 +263,11 @@
   .animate-slide-left,
   .animate-slide-down,
   .animate-page-enter,
-  .animate-content-slide {
+  .animate-content-slide,
+  .animate-splash-backdrop,
+  .animate-splash-shape-right,
+  .animate-splash-shape-left,
+  .animate-splash-hero {
     animation: none;
   }
 }

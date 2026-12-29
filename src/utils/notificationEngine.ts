@@ -28,6 +28,9 @@ export interface NotificationEventSpec {
   taskId?: string;
   taskDate?: string;
   chatId?: string;
+  senderName?: string;
+  rawMessageText?: string;
+  isCommunity?: boolean;
 }
 
 export interface ScheduledReminderSpec {
@@ -281,6 +284,9 @@ export function classifyChatThreadNotification(
     body,
     targetView: 'messages',
     chatId: nextThread.id,
+    senderName,
+    rawMessageText: text,
+    isCommunity: nextThread.type === 'community',
   };
 }
 

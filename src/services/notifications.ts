@@ -1,14 +1,15 @@
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
+import type { TaskStatus, WorkspaceTask } from '../types/workspace';
 import type {
   NotificationEventSpec,
   ScheduledReminderSpec,
 } from '../utils/notificationEngine';
 
 export const ANDROID_NOTIFICATION_CHANNEL_ID = 'flow_workspace_alerts';
+const CHAT_REPLY_ACTION_TYPE_ID = 'FLOW_CHAT_REPLY';
 const SEEN_STORAGE_PREFIX = 'flow_notif_seen_v1:';
 const REMINDER_IDS_STORAGE_PREFIX = 'flow_notif_reminders_v1:';
-const ENABLED_PREF_KEY = 'flow_notif_enabled_v1';
 
 export type NotificationTapPayload = Pick<
   NotificationEventSpec,
@@ -19,29 +20,66 @@ export type ForegroundBannerPayload = NotificationEventSpec;
 
 export type NotificationPermissionSummary = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
+export interface NativePendingReply {
+  chatId: string;
+  text: string;
+  createdAtMs?: number;
+}
+
+export interface NativePendingWidgetToggle {
+  taskId: string;
+  status: TaskStatus;
+}
+
+export interface NativeLaunchAction {
+  action: 'new_schedule' | 'open_today' | 'open_task' | 'open_chat';
+  taskId?: string;
+  taskDate?: string;
+  chatId?: string;
+}
+
+interface FlowNativeAndroidBridge {
+  showChatNotificationWithReply?: (
+    notifId: number,
+    conversationTitle: string,
+    senderName: string,
+    messageText: string,
+    chatId: string,
+    isCommunity: boolean
+  ) => boolean;
+  updateDailyTasksWidget?: (payloadJson: string) => void;
+  isPinWidgetSupported?: () => boolean;
+  requestPinDailyTaskWidget?: () => boolean;
+  consumePendingReplies?: () => string;
+  consumePendingWidgetToggles?: () => string;
+  consumeLaunchAction?: () => string;
+}
+
+declare global {
+  interface Window {
+    FlowNative?: FlowNativeAndroidBridge;
+  }
+}
+
 const localMutationSuppress = new Map<string, number>();
 const webScheduledTimers = new Map<number, number>();
 let channelReady = false;
+let actionTypesRegistered = false;
+
+function getFlowNativeBridge(): FlowNativeAndroidBridge | null {
+  if (typeof window === 'undefined') return null;
+  return window.FlowNative || null;
+}
 
 export function isNativeAndroid(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 }
 
+/**
+ * Notifications are controlled directly via Android OS system notification settings.
+ */
 export function getNotificationsEnabledPref(): boolean {
-  try {
-    const val = window.localStorage.getItem(ENABLED_PREF_KEY);
-    return val !== 'false';
-  } catch {
-    return true;
-  }
-}
-
-export function setNotificationsEnabledPref(enabled: boolean): void {
-  try {
-    window.localStorage.setItem(ENABLED_PREF_KEY, enabled ? 'true' : 'false');
-  } catch {
-    // ignore storage limits
-  }
+  return true;
 }
 
 /**
@@ -93,21 +131,47 @@ function saveSeenKey(uid: string, dedupKey: string): boolean {
 }
 
 export async function ensureAndroidNotificationChannel(): Promise<void> {
-  if (!isNativeAndroid() || channelReady) return;
-  try {
-    await LocalNotifications.createChannel({
-      id: ANDROID_NOTIFICATION_CHANNEL_ID,
-      name: 'Flow Workspace Alerts',
-      description: 'Schedules, task reminders, activity updates, and incoming messages',
-      importance: 5,
-      visibility: 1,
-      vibration: true,
-      lights: true,
-      lightColor: '#435DF9',
-    });
-    channelReady = true;
-  } catch {
-    // keep channelReady false to retry later if bridge not ready
+  if (!isNativeAndroid()) return;
+  if (!channelReady) {
+    try {
+      await LocalNotifications.createChannel({
+        id: ANDROID_NOTIFICATION_CHANNEL_ID,
+        name: 'Flow Workspace Alerts',
+        description: 'Schedules, task reminders, activity updates, and incoming messages',
+        importance: 5,
+        visibility: 1,
+        vibration: true,
+        lights: true,
+        lightColor: '#435DF9',
+      });
+      channelReady = true;
+    } catch {
+      // retry on next notification
+    }
+  }
+
+  if (!actionTypesRegistered) {
+    try {
+      await LocalNotifications.registerActionTypes({
+        types: [
+          {
+            id: CHAT_REPLY_ACTION_TYPE_ID,
+            actions: [
+              {
+                id: 'reply',
+                title: 'Reply',
+                input: true,
+                inputPlaceholder: 'Reply message...',
+                inputButtonTitle: 'Send',
+              },
+            ],
+          },
+        ],
+      });
+      actionTypesRegistered = true;
+    } catch {
+      // custom FlowNative RemoteInput handles direct reply primarily
+    }
   }
 }
 
@@ -161,26 +225,6 @@ export async function requestAppNotificationPermission(): Promise<NotificationPe
   return 'unsupported';
 }
 
-export async function getExactAlarmSettingState(): Promise<'granted' | 'denied' | 'unsupported'> {
-  if (!isNativeAndroid()) return 'unsupported';
-  try {
-    const res = await LocalNotifications.checkExactNotificationSetting();
-    return res.exact_alarm === 'granted' ? 'granted' : 'denied';
-  } catch {
-    return 'unsupported';
-  }
-}
-
-export async function openExactAlarmSettings(): Promise<'granted' | 'denied' | 'unsupported'> {
-  if (!isNativeAndroid()) return 'unsupported';
-  try {
-    const res = await LocalNotifications.changeExactNotificationSetting();
-    return res.exact_alarm === 'granted' ? 'granted' : 'denied';
-  } catch {
-    return 'unsupported';
-  }
-}
-
 async function showBrowserOrSwNotification(
   title: string,
   body: string,
@@ -197,13 +241,23 @@ async function showBrowserOrSwNotification(
         new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 500)),
       ]);
       if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification(title, {
+        const swOptions: NotificationOptions & {
+          renotify?: boolean;
+          vibrate?: number[];
+          actions?: Array<{ action: string; title: string }>;
+        } = {
           body,
           icon: '/pwa-192x192.png',
           badge: '/favicon-32x32.png',
           tag,
+          renotify: true,
+          vibrate: [180, 90, 180],
           data: extra,
-        });
+          ...(extra.kind === 'incoming_message' && extra.chatId
+            ? { actions: [{ action: 'reply', title: 'Reply' }] }
+            : {}),
+        };
+        await reg.showNotification(title, swOptions);
         return;
       }
     }
@@ -226,7 +280,7 @@ export async function dispatchWorkspaceNotification(
   spec: NotificationEventSpec,
   onForegroundBanner?: (payload: ForegroundBannerPayload) => void
 ): Promise<boolean> {
-  if (!uid || !getNotificationsEnabledPref()) return false;
+  if (!uid) return false;
   if (!saveSeenKey(uid, spec.dedupKey)) return false;
 
   const extra: NotificationTapPayload = {
@@ -242,29 +296,52 @@ export async function dispatchWorkspaceNotification(
       await ensureAndroidNotificationChannel();
       const perm = await LocalNotifications.checkPermissions();
       if (perm.display === 'granted') {
-        await LocalNotifications.schedule({
-          notifications: [
-            {
-              id: spec.id,
-              title: spec.title,
-              body: spec.body,
-              largeBody: spec.body,
-              channelId: ANDROID_NOTIFICATION_CHANNEL_ID,
-              smallIcon: 'ic_stat_flow',
-              iconColor: '#435DF9',
-              autoCancel: true,
-              extra,
-            },
-          ],
-        });
+        const nativeBridge = getFlowNativeBridge();
+        let postedViaMessagingStyle = false;
+
+        // Use native Android MessagingStyle + RemoteInput inline Direct Reply for incoming chat messages
+        if (
+          spec.kind === 'incoming_message' &&
+          spec.chatId &&
+          typeof nativeBridge?.showChatNotificationWithReply === 'function'
+        ) {
+          postedViaMessagingStyle = Boolean(
+            nativeBridge.showChatNotificationWithReply(
+              spec.id,
+              spec.title,
+              spec.senderName || spec.title,
+              spec.rawMessageText || spec.body,
+              spec.chatId,
+              Boolean(spec.isCommunity)
+            )
+          );
+        }
+
+        if (!postedViaMessagingStyle) {
+          await LocalNotifications.schedule({
+            notifications: [
+              {
+                id: spec.id,
+                title: spec.title,
+                body: spec.body,
+                largeBody: spec.body,
+                channelId: ANDROID_NOTIFICATION_CHANNEL_ID,
+                smallIcon: 'ic_stat_flow',
+                iconColor: '#435DF9',
+                autoCancel: true,
+                ...(spec.kind === 'incoming_message' && spec.chatId
+                  ? { actionTypeId: CHAT_REPLY_ACTION_TYPE_ID }
+                  : {}),
+                extra,
+              },
+            ],
+          });
+        }
       }
     } catch {
       // fall through cleanly to foreground banner
     }
-  } else if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
-    await showBrowserOrSwNotification(spec.title, spec.body, spec.dedupKey, extra);
   } else {
-    // Also dispatch OS notification on web desktop/mobile if permission granted and in-app tab differs
     await showBrowserOrSwNotification(spec.title, spec.body, spec.dedupKey, extra);
   }
 
@@ -285,7 +362,6 @@ export async function syncUpcomingTaskReminders(
   onForegroundBanner?: (payload: ForegroundBannerPayload) => void
 ): Promise<void> {
   if (!uid) return;
-  const enabled = getNotificationsEnabledPref();
   const storageKey = `${REMINDER_IDS_STORAGE_PREFIX}${uid}`;
 
   let previousIds: number[] = [];
@@ -301,7 +377,6 @@ export async function syncUpcomingTaskReminders(
     previousIds = [];
   }
 
-  // Clear in-tab web timers
   for (const timerId of webScheduledTimers.values()) {
     window.clearTimeout(timerId);
   }
@@ -316,7 +391,7 @@ export async function syncUpcomingTaskReminders(
         });
       }
 
-      if (!enabled || reminders.length === 0) {
+      if (reminders.length === 0) {
         window.localStorage.setItem(storageKey, JSON.stringify([]));
         return;
       }
@@ -359,8 +434,6 @@ export async function syncUpcomingTaskReminders(
     return;
   }
 
-  // Web / PWA fallback timers (only within 24 hours so setTimeout doesn't overflow 32-bit int delay)
-  if (!enabled) return;
   const now = Date.now();
   const maxDelayMs = 24 * 60 * 60 * 1000;
   for (const item of reminders) {
@@ -407,23 +480,178 @@ export async function clearAllScheduledReminders(uid: string): Promise<void> {
 }
 
 export async function subscribeNativeNotificationTap(
-  onTap: (payload: NotificationTapPayload) => void
+  onTap: (payload: NotificationTapPayload) => void,
+  onInlineReply?: (chatId: string, replyText: string) => void
 ): Promise<() => void> {
-  if (!isNativeAndroid()) return () => {};
+  const cleanups: Array<() => void> = [];
 
-  let handle: PluginListenerHandle | null = null;
-  try {
-    handle = await LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
-      const extra = action.notification?.extra as NotificationTapPayload | undefined;
-      if (extra && extra.targetView) {
-        onTap(extra);
+  if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+    const onSwMsg = (event: MessageEvent) => {
+      const data = event.data;
+      if (data && data.type === 'FLOW_SW_NOTIFICATION_TAP' && data.payload?.targetView) {
+        onTap(data.payload as NotificationTapPayload);
       }
-    });
-  } catch {
-    return () => {};
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMsg);
+    cleanups.push(() => navigator.serviceWorker.removeEventListener('message', onSwMsg));
+  }
+
+  if (isNativeAndroid()) {
+    let handle: PluginListenerHandle | null = null;
+    try {
+      handle = await LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
+        const extra = action.notification?.extra as NotificationTapPayload | undefined;
+        const typedReply = typeof action.inputValue === 'string' ? action.inputValue.trim() : '';
+        if (action.actionId === 'reply' && typedReply && extra?.chatId && onInlineReply) {
+          onInlineReply(extra.chatId, typedReply);
+          return;
+        }
+        if (extra && extra.targetView) {
+          onTap(extra);
+        }
+      });
+      cleanups.push(() => {
+        void handle?.remove();
+      });
+    } catch {
+      // ignore if listener unavailable
+    }
   }
 
   return () => {
-    void handle?.remove();
+    for (const fn of cleanups) fn();
   };
+}
+
+export function syncAndroidDailyTaskWidget(tasks: WorkspaceTask[], todayIso: string): void {
+  const bridge = getFlowNativeBridge();
+  if (!bridge?.updateDailyTasksWidget) return;
+
+  try {
+    const todayTasks = tasks
+      .filter((t) => t.date === todayIso)
+      .sort((a, b) => {
+        if (a.status === 'done' && b.status !== 'done') return 1;
+        if (a.status !== 'done' && b.status === 'done') return -1;
+        return a.startTime.localeCompare(b.startTime);
+      })
+      .slice(0, 30)
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        division: t.division,
+        date: t.date,
+        startTime: t.startTime,
+        endTime: t.endTime,
+        status: t.status,
+      }));
+
+    const openCount = todayTasks.filter((t) => t.status !== 'done').length;
+    const todayLabel = new Intl.DateTimeFormat('en-US', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    }).format(new Date());
+
+    bridge.updateDailyTasksWidget(
+      JSON.stringify({
+        todayLabel,
+        openCount,
+        tasks: todayTasks,
+      })
+    );
+  } catch {
+    // ignore widget serialization errors
+  }
+}
+
+export function clearAndroidDailyTaskWidget(): void {
+  const bridge = getFlowNativeBridge();
+  if (!bridge?.updateDailyTasksWidget) return;
+  try {
+    bridge.updateDailyTasksWidget(
+      JSON.stringify({
+        todayLabel: 'Not signed in',
+        openCount: 0,
+        tasks: [],
+      })
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export function canPinAndroidHomeWidget(): boolean {
+  const bridge = getFlowNativeBridge();
+  if (!bridge?.isPinWidgetSupported) return false;
+  try {
+    return Boolean(bridge.isPinWidgetSupported());
+  } catch {
+    return false;
+  }
+}
+
+export function requestPinAndroidHomeWidget(): boolean {
+  const bridge = getFlowNativeBridge();
+  if (!bridge?.requestPinDailyTaskWidget) return false;
+  try {
+    return Boolean(bridge.requestPinDailyTaskWidget());
+  } catch {
+    return false;
+  }
+}
+
+export function consumeNativePendingReplies(): NativePendingReply[] {
+  const bridge = getFlowNativeBridge();
+  if (!bridge?.consumePendingReplies) return [];
+  try {
+    const raw = bridge.consumePendingReplies();
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is NativePendingReply =>
+        Boolean(item) &&
+        typeof item.chatId === 'string' &&
+        item.chatId.length > 0 &&
+        typeof item.text === 'string' &&
+        item.text.trim().length > 0
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function consumeNativePendingWidgetToggles(): NativePendingWidgetToggle[] {
+  const bridge = getFlowNativeBridge();
+  if (!bridge?.consumePendingWidgetToggles) return [];
+  try {
+    const raw = bridge.consumePendingWidgetToggles();
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is NativePendingWidgetToggle =>
+        Boolean(item) &&
+        typeof item.taskId === 'string' &&
+        item.taskId.length > 0 &&
+        (item.status === 'open' || item.status === 'done' || item.status === 'on_hold')
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function consumeNativeLaunchAction(): NativeLaunchAction | null {
+  const bridge = getFlowNativeBridge();
+  if (!bridge?.consumeLaunchAction) return null;
+  try {
+    const raw = bridge.consumeLaunchAction();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as NativeLaunchAction;
+    if (!parsed || typeof parsed.action !== 'string') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }

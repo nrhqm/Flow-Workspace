@@ -155,6 +155,9 @@ describe('Flow Workspace Notification Engine', () => {
     const msgNotif = classifyChatThreadNotification(comm, withMsg, 'bob', DIRECTORY, null, false);
     assert.equal(msgNotif?.kind, 'incoming_message');
     assert.match(msgNotif?.body || '', /Alice Tan: Please check the sprint board/);
+    assert.equal(msgNotif?.senderName, 'Alice Tan');
+    assert.equal(msgNotif?.rawMessageText, 'Please check the sprint board');
+    assert.equal(msgNotif?.isCommunity, true);
 
     // Suppressed when viewing the exact open chat in foreground
     const suppressedOpen = classifyChatThreadNotification(comm, withMsg, 'bob', DIRECTORY, 'comm_1', true);

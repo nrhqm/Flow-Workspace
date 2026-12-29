@@ -109,6 +109,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [requestsModalOpen, setRequestsModalOpen] = useState(false);
 
   // Chat card long-press & swipe left -> archive
   const [cardMenuThread, setCardMenuThread] = useState<ChatThread | null>(null);
@@ -149,6 +150,10 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         }
         return true;
       }
+      if (requestsModalOpen) {
+        setRequestsModalOpen(false);
+        return true;
+      }
       if (moreMenuOpen) {
         setMoreMenuOpen(false);
         return true;
@@ -167,7 +172,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
       return false;
     });
     return () => registerOverlayBackHandler(null);
-  }, [cardMenuThread, sheetMode, moreMenuOpen, mobileShowRoom, showArchived, registerOverlayBackHandler]);
+  }, [cardMenuThread, sheetMode, requestsModalOpen, moreMenuOpen, mobileShowRoom, showArchived, registerOverlayBackHandler]);
 
   const memberMap = useMemo(() => new Map(directory.map((m) => [m.uid, m])), [directory]);
 
@@ -224,10 +229,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   );
 
   useEffect(() => {
-    if (onActiveChatChange) {
-      onActiveChatChange(activeThread?.id || null);
-    }
-  }, [activeThread?.id, onActiveChatChange]);
+    if (!onActiveChatChange) return;
+    const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
+    const openId = (mobileShowRoom || isDesktop) && activeThread ? activeThread.id : null;
+    onActiveChatChange(openId);
+    return () => onActiveChatChange(null);
+  }, [mobileShowRoom, activeThread?.id, onActiveChatChange]);
 
   useEffect(() => {
     if (!externalSelectChatId) return;
@@ -377,54 +384,8 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
           )}
         </div>
 
-        {/* Chats List + Incoming Connection Requests */}
+        {/* Chats List */}
         <div className="flex-1 overflow-y-auto px-3 py-3 pb-24 space-y-2">
-          {/* Incoming Connection Requests ("Connect?" | "Not today") */}
-          {!showArchived && incomingRequests.length > 0 && (
-            <div className="px-1 pb-1 space-y-2 animate-slide-down">
-              <p className="px-1 text-[11px] font-bold text-slate-500">
-                Connection Requests ({incomingRequests.length})
-              </p>
-              {incomingRequests.map((req) => {
-                const requester = memberMap.get(req.fromUid);
-                if (!requester) return null;
-                return (
-                  <div
-                    key={req.id}
-                    data-testid="incoming-contact-request"
-                    className="p-3 rounded-2xl bg-[#F5F7FF] border border-[#435DF9]/20 space-y-2.5"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Avatar src={requester.photoUrl} name={requester.name} size="sm" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-slate-900 truncate">{requester.name}</p>
-                        <p className="text-[11px] text-slate-500 truncate">
-                          {requester.division} · wants to connect
-                        </p>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void onRespondContactRequest(req.id, true)}
-                        className="h-9 rounded-full bg-[#435DF9] hover:bg-[#3249D6] text-white text-xs font-semibold transition-colors"
-                      >
-                        Connect?
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void onRespondContactRequest(req.id, false)}
-                        className="h-9 rounded-full bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors"
-                      >
-                        Not today
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
           <div className="px-2 pb-1 flex items-center justify-between relative">
             <span className="text-xs font-bold text-slate-700">
               {showArchived ? 'Archived Chats' : 'Chats'}
@@ -442,22 +403,50 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
               <div className="relative">
                 <button
                   type="button"
-                  aria-label="Archived chats menu"
+                  aria-label="Chats options and connection requests menu"
                   aria-expanded={moreMenuOpen}
                   onClick={() => setMoreMenuOpen((v) => !v)}
-                  className="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500"
+                  className="relative w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500"
                 >
                   <MoreHorizontal className="w-4 h-4" />
+                  {incomingRequests.length > 0 && (
+                    <span
+                      aria-label={`${incomingRequests.length} incoming connection requests`}
+                      className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#435DF9] text-white text-[9px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white"
+                    >
+                      {incomingRequests.length > 9 ? '9+' : incomingRequests.length}
+                    </span>
+                  )}
                 </button>
                 {moreMenuOpen && (
-                  <div className="absolute right-0 top-9 w-44 bg-white rounded-2xl border border-slate-200 shadow-lg py-1.5 z-30 animate-slide-down">
+                  <div className="absolute right-0 top-9 w-56 bg-white rounded-2xl border border-slate-200 shadow-lg py-1.5 z-30 animate-slide-down">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRequestsModalOpen(true);
+                        setMoreMenuOpen(false);
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-between gap-2"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <UserPlus className="w-4 h-4 text-[#435DF9] shrink-0" />
+                        <span className="truncate">Connection Requests</span>
+                      </span>
+                      {incomingRequests.length > 0 ? (
+                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#435DF9] text-white text-[10px] font-bold flex items-center justify-center tabular-nums shrink-0">
+                          {incomingRequests.length}
+                        </span>
+                      ) : (
+                        <span className="tabular-nums text-slate-400 shrink-0">0</span>
+                      )}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
                         setShowArchived(true);
                         setMoreMenuOpen(false);
                       }}
-                      className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-between"
+                      className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-between gap-2"
                     >
                       <span className="inline-flex items-center gap-2">
                         <Archive className="w-4 h-4 text-[#435DF9]" />
@@ -639,6 +628,92 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* White Overlay: Connection Requests Modal (from 3-dots menu) */}
+      {requestsModalOpen && (
+        <ModalPortal>
+          <div
+            className="fixed inset-0 h-[100dvh] z-50 bg-white/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 touch-none animate-overlay-in"
+            onClick={() => setRequestsModalOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Connection Requests"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md bg-white border border-slate-200/80 rounded-t-[28px] sm:rounded-[28px] shadow-2xl max-h-[82dvh] flex flex-col overflow-hidden touch-auto overscroll-contain animate-sheet-up"
+            >
+              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900">Connection Requests</h2>
+                  {incomingRequests.length > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#435DF9] text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
+                      {incomingRequests.length}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close connection requests"
+                  onClick={() => setRequestsModalOpen(false)}
+                  className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                {incomingRequests.length === 0 ? (
+                  <div className="py-8 text-center space-y-1.5">
+                    <p className="text-sm font-semibold text-slate-700">No pending requests</p>
+                    <p className="text-xs text-slate-400">
+                      When teammates add you from New Contact, their requests appear here.
+                    </p>
+                  </div>
+                ) : (
+                  incomingRequests.map((req) => {
+                    const requester = memberMap.get(req.fromUid);
+                    if (!requester) return null;
+                    return (
+                      <div
+                        key={req.id}
+                        data-testid="incoming-contact-request"
+                        className="p-3.5 rounded-2xl bg-[#F5F7FF] border border-[#435DF9]/20 space-y-2.5"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <Avatar src={requester.photoUrl} name={requester.name} size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-slate-900 truncate">{requester.name}</p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {requester.division} · wants to connect
+                            </p>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void onRespondContactRequest(req.id, true)}
+                            className="h-9 rounded-full bg-[#435DF9] hover:bg-[#3249D6] text-white text-xs font-semibold transition-colors"
+                          >
+                            Connect?
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void onRespondContactRequest(req.id, false)}
+                            className="h-9 rounded-full bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors"
+                          >
+                            Not today
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
 
       {/* White Overlay: Long-Press Action Sheet on Chat Row */}
       {cardMenuThread && (

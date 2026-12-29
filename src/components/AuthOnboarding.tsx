@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Building2,
@@ -11,6 +11,11 @@ import {
 import { validateOnboardingForm } from '../utils/workspaceLogic';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { ModalPortal } from './ModalPortal';
+
+const GITHUB_APK_DOWNLOAD_URL =
+  'https://github.com/nrhqm/Flow-Workspace/releases/latest/download/FlowWorkspace.apk';
+
+let introOverlayShownOnce = false;
 
 interface AuthOnboardingProps {
   mode: 'login' | 'verify_email' | 'onboarding';
@@ -59,8 +64,11 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
-  // Modals (all using white frosted overlays + smooth slide animations)
+  // Modals & 2s Splash Intro Overlay (all using clean smooth animations)
   const { isInstallable, isInstalled, isNativeApp, isIOS, install } = usePWAInstall();
+  const [introPhase, setIntroPhase] = useState<'visible' | 'exiting' | 'done'>(() =>
+    mode === 'login' && !introOverlayShownOnce ? 'visible' : 'done'
+  );
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [installGuideTitle, setInstallGuideTitle] = useState('Install Flow Workspace');
   const [termsOpen, setTermsOpen] = useState(false);
@@ -69,12 +77,27 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotMessage, setForgotMessage] = useState('');
 
-  const handleInstallClick = async (modeLabel: 'web' | 'download') => {
+  useEffect(() => {
+    if (mode !== 'login' || introOverlayShownOnce) return;
+    introOverlayShownOnce = true;
+    const exitTimer = window.setTimeout(() => {
+      setIntroPhase('exiting');
+    }, 2000);
+    const doneTimer = window.setTimeout(() => {
+      setIntroPhase('done');
+    }, 2380);
+    return () => {
+      window.clearTimeout(exitTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, [mode]);
+
+  const handleInstallClick = async () => {
     if (isInstallable) {
       const outcome = await install();
       if (outcome !== 'unavailable') return;
     }
-    setInstallGuideTitle(modeLabel === 'download' ? 'Download Flow Workspace' : 'Install from Web');
+    setInstallGuideTitle('Install Flow Workspace (PWA)');
     setInstallGuideOpen(true);
   };
 
@@ -303,6 +326,68 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
   return (
     <div className="min-h-screen bg-[#E2E4E9] flex items-center justify-center px-4 py-6 sm:py-8">
+      {introPhase !== 'done' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="What's New intro overlay"
+          className={`fixed inset-0 z-[80] bg-[#4D6BFF] text-white overflow-hidden flex flex-col justify-between select-none transition-all duration-350 ease-out ${
+            introPhase === 'exiting'
+              ? 'opacity-0 scale-[1.02] pointer-events-none'
+              : 'opacity-100 scale-100 animate-splash-backdrop'
+          }`}
+        >
+          {/* Top-right white metaball pill + edge circle */}
+          <svg
+            viewBox="0 0 360 130"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+            className="pointer-events-none absolute right-0 top-[14%] sm:top-[6%] w-[215px] sm:w-[400px] lg:w-[500px] h-auto animate-splash-shape-right"
+          >
+            <path
+              d="M65 130A65 65 0 0 1 65 0H200C232 0 246 22 265 22C284 22 298 0 330 0H370V130H330C298 130 284 108 265 108C246 108 232 130 200 130H65Z"
+              fill="#FFFFFF"
+            />
+          </svg>
+
+          {/* Bottom-left white semicircle */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 bottom-[14%] sm:bottom-[10%] w-12 h-24 sm:w-20 sm:h-40 rounded-r-full bg-white animate-splash-shape-left"
+          />
+
+          {/* Top row (Mobile Google wordmark matching Mobile Overlay mockup) */}
+          <div className="relative z-10 px-6 pt-5 sm:pt-8">
+            <span className="sm:hidden text-sm font-medium tracking-tight text-white/95">
+              Google
+            </span>
+          </div>
+
+          {/* Center Hero Content */}
+          <div className="relative z-10 px-7 sm:px-14 lg:px-24 my-auto w-full animate-splash-hero">
+            <div className="max-w-[330px] sm:max-w-[780px] mx-auto">
+              <h2 className="text-[36px] sm:text-[56px] lg:text-[64px] font-bold tracking-tight leading-[1.06] text-white">
+                What&apos;s New?
+              </h2>
+              <p className="mt-2.5 text-[15px] sm:text-[21px] lg:text-[24px] font-medium text-white/95 leading-snug">
+                Since you left, a lot has changed around here. Come and visit our new place!
+              </p>
+              <p className="mt-5 text-right text-xs sm:text-[15px] font-medium text-white/95">
+                Koperasi PPA Sejahtera
+              </p>
+            </div>
+          </div>
+
+          {/* Bottom Bar */}
+          <div className="relative z-10 px-6 sm:px-12 pb-6 sm:pb-8 flex items-center justify-between text-xs sm:text-sm font-medium text-white/95">
+            <span>flow by eight studio</span>
+            <span className="tabular-nums">2026</span>
+            <span className="hidden sm:inline">Google</span>
+          </div>
+        </div>
+      )}
+
       <div className="w-full max-w-[420px] space-y-5 animate-page-enter">
         {/* TOP WHITE LOGIN CARD (Matches login_page_82fdec97.png) */}
         <section className="bg-white rounded-[34px] shadow-[0_14px_38px_rgba(15,23,42,0.08)] px-6 sm:px-8 pt-7 pb-8">
@@ -466,32 +551,33 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
             experienced by everyone.
           </p>
 
-          <div className="flex items-center justify-between gap-1.5 whitespace-nowrap">
+          <div className="flex items-center justify-between gap-2 whitespace-nowrap">
             <button
               type="button"
               onClick={() => setSupportOpen(true)}
-              className="inline-flex items-center gap-1 text-[9.5px] sm:text-[11px] font-medium text-white hover:opacity-85 transition-opacity shrink-0"
+              className="inline-flex items-center gap-1 text-[9.5px] sm:text-[10.5px] font-medium text-white hover:opacity-85 transition-opacity shrink-0"
             >
               <span>Support &amp; Development</span>
-              <ExternalLink className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <ExternalLink className="w-3 h-3 shrink-0" />
             </button>
 
             {!isNativeApp && !isInstalled && (
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => handleInstallClick('web')}
-                  className="px-2.5 sm:px-3.5 py-1.5 rounded-full border border-white/90 hover:bg-white/15 text-[9.5px] sm:text-[11px] font-medium text-white transition-colors whitespace-nowrap"
+                  onClick={() => void handleInstallClick()}
+                  className="px-2.5 sm:px-3 py-1.5 rounded-full border border-white/90 hover:bg-white/15 text-[9.5px] sm:text-[10.5px] font-medium text-white transition-colors whitespace-nowrap"
                 >
                   Install from Web
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleInstallClick('download')}
-                  className="px-2.5 sm:px-4 py-1.5 rounded-full border border-white/90 hover:bg-white/15 text-[9.5px] sm:text-[11px] font-medium text-white transition-colors whitespace-nowrap"
+                <a
+                  href={GITHUB_APK_DOWNLOAD_URL}
+                  download="FlowWorkspace.apk"
+                  rel="noopener noreferrer"
+                  className="px-2.5 sm:px-3.5 py-1.5 rounded-full border border-white/90 hover:bg-white/15 text-[9.5px] sm:text-[10.5px] font-medium text-white transition-colors whitespace-nowrap inline-flex items-center justify-center"
                 >
                   Download
-                </button>
+                </a>
               </div>
             )}
           </div>
@@ -694,15 +780,15 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
             ) : (
               <ol className="space-y-2.5 text-xs text-slate-600 leading-relaxed mb-5">
                 <li className="p-3 rounded-2xl bg-[#F5F6FA]">
-                  <span className="font-semibold text-slate-900">Android Web App:</span> Open in{' '}
-                  <span className="font-semibold text-slate-900">Chrome</span>, tap{' '}
-                  <span className="font-semibold text-slate-900">⋮</span>, and choose{' '}
-                  <span className="font-semibold text-slate-900">Install app</span>.
+                  <span className="font-semibold text-slate-900">1.</span> Tap your browser menu (
+                  <span className="font-semibold text-slate-900">⋮</span> in Chrome/Edge) or the
+                  install icon in the address bar.
                 </li>
                 <li className="p-3 rounded-2xl bg-[#F5F6FA]">
-                  <span className="font-semibold text-slate-900">Android APK Package:</span> Install{' '}
-                  <span className="font-semibold text-slate-900">FlowWorkspace.apk</span> built in the
-                  repository Actions tab for standalone native Android access.
+                  <span className="font-semibold text-slate-900">2.</span> Select{' '}
+                  <span className="font-semibold text-slate-900">Install app</span> /{' '}
+                  <span className="font-semibold text-slate-900">Add to Home screen</span> to launch
+                  Flow Workspace as a standalone PWA.
                 </li>
               </ol>
             )}

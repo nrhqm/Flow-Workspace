@@ -80,6 +80,10 @@ import {
 } from './utils/notificationEngine';
 import {
   clearAllScheduledReminders,
+  clearAndroidDailyTaskWidget,
+  consumeNativeLaunchAction,
+  consumeNativePendingReplies,
+  consumeNativePendingWidgetToggles,
   dispatchWorkspaceNotification,
   ensureAndroidNotificationChannel,
   getNotificationsEnabledPref,
@@ -88,6 +92,7 @@ import {
   markLocalMutation,
   requestAppNotificationPermission,
   subscribeNativeNotificationTap,
+  syncAndroidDailyTaskWidget,
   syncUpcomingTaskReminders,
   type ForegroundBannerPayload,
   type NotificationTapPayload,
@@ -165,11 +170,14 @@ function FlowWorkspaceApp() {
   const [selectedTaskDetailId, setSelectedTaskDetailId] = useState<string | null>(null);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [pendingOpenChatId, setPendingOpenChatId] = useState<string | null>(null);
+  const [pendingOpenNewSchedule, setPendingOpenNewSchedule] = useState(false);
   const [foregroundBanner, setForegroundBanner] = useState<ForegroundBannerPayload | null>(null);
   const inFlightOpsRef = useRef<Set<string>>(new Set());
 
   const directoryMapRef = useRef<Map<string, DirectoryMember>>(new Map());
   const tasksRef = useRef<WorkspaceTask[]>([]);
+  const threadsRef = useRef<ChatThread[]>([]);
+  const profileRef = useRef<UserProfile | null>(null);
   const activeViewRef = useRef<AppView>('schedule');
   const activeChatIdRef = useRef<string | null>(null);
   const foregroundBannerTimerRef = useRef<number | null>(null);
@@ -182,6 +190,14 @@ function FlowWorkspaceApp() {
   useEffect(() => {
     tasksRef.current = tasks;
   }, [tasks]);
+
+  useEffect(() => {
+    threadsRef.current = threads;
+  }, [threads]);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
 
   useEffect(() => {
     activeViewRef.current = activeView;
@@ -325,31 +341,60 @@ function FlowWorkspaceApp() {
 
   const loadUserProfile = useCallback(async (user: User) => {
     const userRef = doc(db, 'users', user.uid);
+    let snap;
     try {
-      const snap = await getDoc(userRef);
-      if (snap.exists()) {
-        const raw = snap.data() as UserProfile;
-        const syncedEmail = user.email || raw.email;
-        if (user.email && user.email !== raw.email) {
-          void updateDoc(userRef, {
-            email: user.email,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
-        }
-        const normalized: UserProfile = {
-          ...raw,
-          email: syncedEmail,
-          createdAt: toIsoString(raw.createdAt),
-          updatedAt: toIsoString(raw.updatedAt),
-        };
-        setProfile(normalized);
-        setNeedsOnboarding(!normalized.onboardingCompleted);
-      } else {
-        setProfile(null);
-        setNeedsOnboarding(true);
+      snap = await getDoc(userRef);
+    } catch (firstErr) {
+      // Retry once after brief delay for mobile 4G OAuth handover resilience
+      await new Promise((resolve) => window.setTimeout(resolve, 750));
+      try {
+        snap = await getDoc(userRef);
+      } catch (retryErr) {
+        setAuthError('Network connection was interrupted while loading your profile. Please tap Google Sign-In again.');
+        handleFirestoreError(firstErr ?? retryErr, OperationType.GET, `users/${user.uid}`);
       }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+    }
+
+    if (snap.exists()) {
+      const raw = snap.data() as UserProfile;
+      const syncedEmail = user.email || raw.email;
+      if (user.email && user.email !== raw.email) {
+        void updateDoc(userRef, {
+          email: user.email,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+      const normalized: UserProfile = {
+        ...raw,
+        email: syncedEmail,
+        createdAt: toIsoString(raw.createdAt),
+        updatedAt: toIsoString(raw.updatedAt),
+      };
+      setProfile(normalized);
+      setNeedsOnboarding(!normalized.onboardingCompleted);
+
+      // Ensure this user is always published in the shared /directory collection
+      // so other accounts on web and Android can discover and connect with them.
+      if (normalized.onboardingCompleted) {
+        void setDoc(
+          doc(db, 'directory', user.uid),
+          {
+            uid: user.uid,
+            name: (normalized.name || user.displayName || 'Workspace Member').slice(0, 80),
+            division: (normalized.division || 'General').slice(0, 80),
+            company: (normalized.company || '').slice(0, 100),
+            jobTitle: (normalized.jobTitle || 'Workspace Member').slice(0, 80),
+            photoUrl: (normalized.photoUrl || user.photoURL || '').slice(0, 200000),
+            online: true,
+            lastSeen: 'Online',
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
+    } else {
+      setProfile(null);
+      setNeedsOnboarding(true);
     }
   }, []);
 
@@ -357,33 +402,40 @@ function FlowWorkspaceApp() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
-      if (user) {
-        if (!user.emailVerified) {
-          setNeedsEmailVerification(true);
-          setProfile(null);
-          setNeedsOnboarding(false);
-          if (!autoVerifySentForUidRef.current.has(user.uid)) {
-            autoVerifySentForUidRef.current.add(user.uid);
-            void sendEmailVerification(user).catch(() => {});
+      try {
+        if (user) {
+          const isGoogleAccount = user.providerData.some((p) => p.providerId === 'google.com');
+          if (!user.emailVerified && !isGoogleAccount) {
+            setNeedsEmailVerification(true);
+            setProfile(null);
+            setNeedsOnboarding(false);
+            if (!autoVerifySentForUidRef.current.has(user.uid)) {
+              autoVerifySentForUidRef.current.add(user.uid);
+              void sendEmailVerification(user).catch(() => {});
+            }
+          } else {
+            setNeedsEmailVerification(false);
+            await loadUserProfile(user);
           }
         } else {
+          setProfile(null);
+          setNeedsOnboarding(false);
           setNeedsEmailVerification(false);
-          await loadUserProfile(user);
+          setTasks([]);
+          setNotesByTask({});
+          setThreads([]);
+          setMessagesByChat({});
+          setDirectory([]);
+          setContacts([]);
+          setContactRequests([]);
+          setConnectedUids([]);
+          clearAndroidDailyTaskWidget();
         }
-      } else {
-        setProfile(null);
-        setNeedsOnboarding(false);
-        setNeedsEmailVerification(false);
-        setTasks([]);
-        setNotesByTask({});
-        setThreads([]);
-        setMessagesByChat({});
-        setDirectory([]);
-        setContacts([]);
-        setContactRequests([]);
-        setConnectedUids([]);
+      } catch {
+        // Error state already surfaced via setAuthError / console without locking authReady
+      } finally {
+        setAuthReady(true);
       }
-      setAuthReady(true);
     });
     return unsub;
   }, [loadUserProfile]);
@@ -407,9 +459,177 @@ function FlowWorkspaceApp() {
   // Subscribe to Firestore collections when signed in and onboarding complete
   const activeUid = firebaseUser?.uid || null;
 
-  // Initialize native Android notification channel, runtime permission, and tap listener
+  // Keep Android Home Screen "Daily Tasks" Widget synchronized in real time
+  useEffect(() => {
+    if (!authReady || !activeUid || !profile || needsOnboarding || needsEmailVerification) return;
+    syncAndroidDailyTaskWidget(tasks, getTodayIso());
+  }, [authReady, activeUid, profile, needsOnboarding, needsEmailVerification, tasks]);
+
+  // Send direct inline reply from Android Notification Panel (RemoteInput) straight to Firestore
+  const sendInlineNotificationReply = useCallback(
+    async (chatId: string, rawReplyText: string) => {
+      const currentProfile = profileRef.current;
+      const currentUser = auth.currentUser;
+      const trimmed = rawReplyText.trim().slice(0, 1500);
+      if (!currentProfile || !currentUser || !chatId || !trimmed) return;
+
+      const msgId = makeId('msg');
+      const nowIso = new Date().toISOString();
+      const thread = threadsRef.current.find((t) => t.id === chatId);
+      const otherUid = thread?.memberIds.find((id) => id !== currentProfile.uid);
+      const otherMember = otherUid ? directoryMapRef.current.get(otherUid) : undefined;
+      const initialStatus = otherMember && !otherMember.online ? 'sent' : 'delivered';
+
+      const newMsg: ChatMessage = {
+        id: msgId,
+        chatId,
+        senderId: currentProfile.uid,
+        senderName: currentProfile.name,
+        text: trimmed,
+        kind: 'text',
+        status: initialStatus,
+        readBy: [currentProfile.uid],
+        createdAt: nowIso,
+        expiresAt: computeExpiryIso(),
+      };
+
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [chatId]: pruneExpiredMessages([...(prev[chatId] || []), newMsg]),
+      }));
+
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.id === chatId
+            ? {
+                ...t,
+                lastMessageText: trimmed,
+                lastMessageSenderId: currentProfile.uid,
+                lastMessageStatus: initialStatus,
+                lastMessageAt: nowIso,
+                updatedAt: nowIso,
+              }
+            : t
+        )
+      );
+
+      markLocalMutation(`chat:${chatId}`);
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'chats', chatId, 'messages', msgId), {
+          ...newMsg,
+          createdAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'chats', chatId), {
+          lastMessageText: trimmed.slice(0, 290),
+          lastMessageSenderId: currentProfile.uid,
+          lastMessageStatus: initialStatus,
+          lastMessageAt: nowIso,
+          unreadCount: (thread?.unreadCount ?? 0) + 1,
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `chats/${chatId}/messages/${msgId}`);
+      }
+    },
+    []
+  );
+
+  // Initialize native Android notification channel, runtime permission, direct-reply & widget bridge
   useEffect(() => {
     if (!authReady || !activeUid || needsOnboarding || needsEmailVerification) return;
+
+    const drainNativeQueues = () => {
+      // 1. Drain inline notification replies typed inside Android Notification Shade
+      const pendingReplies = consumeNativePendingReplies();
+      for (const reply of pendingReplies) {
+        void sendInlineNotificationReply(reply.chatId, reply.text);
+      }
+
+      // 2. Drain task status toggles tapped directly on Android Home Screen Daily Tasks Widget
+      const pendingToggles = consumeNativePendingWidgetToggles();
+      for (const item of pendingToggles) {
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === item.taskId ? { ...t, status: item.status, updatedAt: new Date().toISOString() } : t
+          )
+        );
+        markLocalMutation(`task:${item.taskId}`);
+        void updateDoc(doc(db, 'tasks', item.taskId), {
+          status: item.status,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+
+      // 3. Handle Home Screen Widget (+ Schedule / task tap) & launcher shortcut intents
+      const launch = consumeNativeLaunchAction();
+      if (launch) {
+        if (launch.action === 'new_schedule') {
+          setSelectedDate(getTodayIso());
+          navigateToView('schedule');
+          setPendingOpenNewSchedule(true);
+        } else if (launch.action === 'open_today') {
+          navigateToView('today');
+        } else if (launch.action === 'open_task') {
+          if (launch.taskDate) setSelectedDate(launch.taskDate);
+          navigateToView('today');
+          if (launch.taskId) setSelectedTaskDetailId(launch.taskId);
+        } else if (launch.action === 'open_chat' && launch.chatId) {
+          setPendingOpenChatId(launch.chatId);
+          navigateToView('messages');
+        }
+      }
+    };
+
+    // Handle PWA shortcut / Service Worker query params (/?action=new_schedule, /?view=today, etc.)
+    if (typeof window !== 'undefined' && window.location.search) {
+      const params = new URLSearchParams(window.location.search);
+      const actionParam = params.get('action');
+      const viewParam = params.get('view') as AppView | null;
+      const taskIdParam = params.get('taskId');
+      const taskDateParam = params.get('taskDate');
+      const chatIdParam = params.get('chatId');
+
+      if (actionParam || viewParam || taskIdParam || chatIdParam) {
+        if (actionParam === 'new_schedule') {
+          setSelectedDate(getTodayIso());
+          navigateToView('schedule');
+          setPendingOpenNewSchedule(true);
+        } else if (chatIdParam) {
+          setPendingOpenChatId(chatIdParam);
+          navigateToView('messages');
+        } else if (
+          viewParam &&
+          ['schedule', 'activity', 'today', 'messages', 'profile'].includes(viewParam)
+        ) {
+          if (taskDateParam) setSelectedDate(taskDateParam);
+          navigateToView(viewParam);
+          if (taskIdParam) setSelectedTaskDetailId(taskIdParam);
+        }
+
+        params.delete('action');
+        params.delete('view');
+        params.delete('taskId');
+        params.delete('taskDate');
+        params.delete('chatId');
+        params.delete('focusReply');
+        const cleanQuery = params.toString();
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`
+        );
+      }
+    }
+
+    drainNativeQueues();
+    const onNativeSync = () => drainNativeQueues();
+    const onVisSync = () => {
+      if (document.visibilityState === 'visible') drainNativeQueues();
+    };
+    window.addEventListener('flow:native-sync', onNativeSync);
+    document.addEventListener('visibilitychange', onVisSync);
 
     let unsubTap: (() => void) | null = null;
     void (async () => {
@@ -423,13 +643,28 @@ function FlowWorkspaceApp() {
           await requestAppNotificationPermission();
         }
       }
-      unsubTap = await subscribeNativeNotificationTap(handleNotificationNavigate);
+      unsubTap = await subscribeNativeNotificationTap(
+        handleNotificationNavigate,
+        (chatId, replyText) => {
+          void sendInlineNotificationReply(chatId, replyText);
+        }
+      );
     })();
 
     return () => {
+      window.removeEventListener('flow:native-sync', onNativeSync);
+      document.removeEventListener('visibilitychange', onVisSync);
       unsubTap?.();
     };
-  }, [authReady, activeUid, needsOnboarding, needsEmailVerification, handleNotificationNavigate]);
+  }, [
+    authReady,
+    activeUid,
+    needsOnboarding,
+    needsEmailVerification,
+    handleNotificationNavigate,
+    navigateToView,
+    sendInlineNotificationReply,
+  ]);
 
   useEffect(() => {
     if (!authReady || !activeUid || needsOnboarding || needsEmailVerification) return;
@@ -557,7 +792,7 @@ function FlowWorkspaceApp() {
       }
     );
 
-    const directoryQuery = query(collection(db, 'directory'), limit(100));
+    const directoryQuery = query(collection(db, 'directory'), limit(500));
     const unsubDirectory = onSnapshot(
       directoryQuery,
       (snap) => {
@@ -667,9 +902,9 @@ function FlowWorkspaceApp() {
     };
   }, [authReady, activeUid, needsOnboarding, needsEmailVerification, showForegroundBanner]);
 
-  // Real-time online presence heartbeat across devices
+  // Real-time online presence heartbeat across devices (auto-creates directory doc if missing)
   useEffect(() => {
-    if (!authReady || !activeUid || needsOnboarding || needsEmailVerification) return;
+    if (!authReady || !activeUid || !profile || needsOnboarding || needsEmailVerification) return;
 
     const markPresence = (online: boolean) => {
       const nowLabel = online
@@ -678,11 +913,21 @@ function FlowWorkspaceApp() {
             hour: '2-digit',
             minute: '2-digit',
           })}`;
-      void updateDoc(doc(db, 'directory', activeUid), {
-        online,
-        lastSeen: nowLabel,
-        updatedAt: serverTimestamp(),
-      }).catch(() => {});
+      void setDoc(
+        doc(db, 'directory', activeUid),
+        {
+          uid: activeUid,
+          name: (profile.name || 'Workspace Member').slice(0, 80),
+          division: (profile.division || 'General').slice(0, 80),
+          company: (profile.company || '').slice(0, 100),
+          jobTitle: (profile.jobTitle || 'Workspace Member').slice(0, 80),
+          photoUrl: (profile.photoUrl || '').slice(0, 200000),
+          online,
+          lastSeen: nowLabel,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ).catch(() => {});
     };
 
     markPresence(true);
@@ -696,7 +941,7 @@ function FlowWorkspaceApp() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [authReady, activeUid, needsOnboarding, needsEmailVerification]);
+  }, [authReady, activeUid, profile, needsOnboarding, needsEmailVerification]);
 
   // Real-time messages subcollection listener for currently open chat room
   useEffect(() => {
@@ -838,17 +1083,15 @@ function FlowWorkspaceApp() {
     setAuthError(null);
     setAuthLoading(true);
     try {
-      const isCapacitorWebView = Capacitor.isNativePlatform();
-      if (isCapacitorWebView) {
-        await signInWithRedirect(auth, googleProvider);
-        return;
-      }
+      // Primary path: signInWithPopup works across Desktop, Mobile Web, AND our native Android
+      // multi-window OAuth Dialog WebView without cross-domain 3rd-party storage partitioning issues.
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
       const code = (error as { code?: string })?.code || '';
       if (
         code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment'
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        (Capacitor.isNativePlatform() && code === 'auth/cancelled-popup-request')
       ) {
         try {
           await signInWithRedirect(auth, googleProvider);
@@ -863,7 +1106,9 @@ function FlowWorkspaceApp() {
           ? 'Google sign-in window was closed before completing. Please try again.'
           : code === 'auth/unauthorized-domain'
             ? `Domain "${currentHost}" is not yet authorized in Firebase Auth settings. Add "${currentHost}" in Firebase Console → Authentication → Settings → Authorized domains.`
-            : 'Google sign-in could not complete right now. Please check your connection and try again.'
+            : code === 'auth/network-request-failed'
+              ? 'Network connection failed during Google sign-in. Check your internet connection and try again.'
+              : 'Google sign-in could not complete right now. Please check your connection and try again.'
       );
     } finally {
       setAuthLoading(false);
@@ -1083,13 +1328,13 @@ function FlowWorkspaceApp() {
     const nowIso = new Date().toISOString();
     const newProfile: UserProfile = {
       uid,
-      name: data.name,
-      division: data.division,
-      company: data.company,
-      phone: data.phone,
-      email: firebaseUser.email || '',
+      name: data.name.slice(0, 80),
+      division: data.division.slice(0, 80),
+      company: data.company.slice(0, 100),
+      phone: data.phone.slice(0, 24),
+      email: (firebaseUser.email || '').slice(0, 160),
       jobTitle: 'Workspace Member',
-      photoUrl: firebaseUser.photoURL || '',
+      photoUrl: (firebaseUser.photoURL || '').slice(0, 200000),
       onboardingCompleted: true,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -1168,6 +1413,7 @@ function FlowWorkspaceApp() {
   };
 
   const handleLogout = async () => {
+    clearAndroidDailyTaskWidget();
     if (firebaseUser) {
       await clearAllScheduledReminders(firebaseUser.uid);
       void updateDoc(doc(db, 'directory', firebaseUser.uid), {
@@ -1300,6 +1546,51 @@ function FlowWorkspaceApp() {
             await deleteDoc(doc(db, 'tasks', taskId));
           } catch (err) {
             handleFirestoreError(err, OperationType.DELETE, `tasks/${taskId}`);
+          }
+        }
+      },
+      undefined
+    );
+  };
+
+  const handleShareTaskMembers = async (taskId: string, nextMemberIds: string[]) => {
+    if (!profile) return;
+    const target = tasks.find((t) => t.id === taskId);
+    if (!target || target.creatorId !== profile.uid) return;
+
+    const mergedMembers = Array.from(
+      new Set([target.creatorId, profile.uid, ...nextMemberIds])
+    ).slice(0, 20);
+
+    await runWithOpLock(
+      `task_share:${taskId}`,
+      async () => {
+        const nowIso = new Date().toISOString();
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === taskId ? { ...t, memberIds: mergedMembers, updatedAt: nowIso } : t
+          )
+        );
+        markLocalMutation(`task:${taskId}`);
+
+        if (firebaseUser) {
+          try {
+            await runTransaction(db, async (tx) => {
+              const taskRef = doc(db, 'tasks', taskId);
+              const snap = await tx.get(taskRef);
+              if (!snap.exists()) return;
+              const current = snap.data() as WorkspaceTask;
+              if (current.creatorId !== profile.uid) return;
+              const finalIds = Array.from(
+                new Set([current.creatorId, ...mergedMembers])
+              ).slice(0, 20);
+              tx.update(taskRef, {
+                memberIds: finalIds,
+                updatedAt: serverTimestamp(),
+              });
+            });
+          } catch (err) {
+            handleFirestoreError(err, OperationType.UPDATE, `tasks/${taskId}`);
           }
         }
       },
@@ -1978,6 +2269,7 @@ function FlowWorkspaceApp() {
             onSelectDate={setSelectedDate}
             tasks={tasks}
             directory={directory}
+            connectedUids={connectedUids}
             divisions={divisions}
             onAddDivision={(divName) =>
               setDivisions((prev) => {
@@ -2004,8 +2296,11 @@ function FlowWorkspaceApp() {
             }
             onCreateTask={handleCreateTask}
             onOpenTaskDetail={(task) => setSelectedTaskDetailId(task.id)}
+            onShareTask={handleShareTaskMembers}
             onOpenNav={() => setMobileNavOpen(true)}
             onOpenProfile={() => navigateToView('profile')}
+            externalOpenNewSchedule={pendingOpenNewSchedule}
+            onExternalOpenNewScheduleHandled={() => setPendingOpenNewSchedule(false)}
             registerOverlayBackHandler={registerOverlayBackHandler}
           />
         )}
@@ -2029,12 +2324,14 @@ function FlowWorkspaceApp() {
             currentUid={profile.uid}
             tasks={tasks}
             directory={directory}
+            connectedUids={connectedUids}
             onNavigateView={navigateToView}
             onOpenNav={() => setMobileNavOpen(true)}
             onOpenNewTask={() => navigateToView('schedule')}
             onOpenTaskDetail={(task) => setSelectedTaskDetailId(task.id)}
             onUpdateStatus={handleUpdateTaskStatus}
             onDeleteTask={handleDeleteTask}
+            onShareTask={handleShareTaskMembers}
             registerOverlayBackHandler={registerOverlayBackHandler}
           />
         )}

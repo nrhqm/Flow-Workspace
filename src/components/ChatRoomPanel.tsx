@@ -829,7 +829,7 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
       ) : (
         <form
           onSubmit={handleSendText}
-          className="bg-white border-t border-slate-200/80 px-3 sm:px-4 py-3 flex items-center gap-2 shrink-0"
+          className="w-full min-w-0 bg-white border-t border-slate-200/80 px-3 sm:px-4 pt-3 pb-[max(0.75rem,calc(env(safe-area-inset-bottom)+0.35rem))] flex items-center gap-2 shrink-0"
         >
           {recording ? (
             <>
@@ -837,33 +837,33 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
                 type="button"
                 aria-label="Cancel voice recording"
                 onClick={cancelVoiceRecording}
-                className="min-h-[44px] min-w-[44px] rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0"
+                className="h-11 w-11 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
-              <div className="flex-1 min-h-[44px] px-3.5 rounded-2xl bg-[#EEF1FF] border border-[#435DF9]/25 flex items-center justify-between gap-2.5 animate-slide-down">
+              <div className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-2xl bg-[#EEF1FF] border border-[#435DF9]/25 flex items-center justify-between gap-2 animate-slide-down overflow-hidden">
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#435DF9] animate-pulse" />
                   <span className="text-xs font-semibold text-[#435DF9] tabular-nums">
                     {formatDurationSeconds(recordSeconds)}
                   </span>
                 </div>
-                <div className="flex-1 flex items-center justify-center gap-[3px] h-5" aria-hidden="true">
+                <div className="flex-1 min-w-0 flex items-center justify-center gap-[3px] h-5 overflow-hidden" aria-hidden="true">
                   {liveLevels.map((lvl, idx) => (
                     <span
                       key={idx}
                       style={{ height: `${Math.max(22, Math.min(100, lvl))}%` }}
-                      className="w-1 rounded-full bg-[#435DF9] transition-all duration-100"
+                      className="w-1 rounded-full bg-[#435DF9] transition-all duration-100 shrink-0"
                     />
                   ))}
                 </div>
-                <span className="text-[11px] font-medium text-[#435DF9]/80 shrink-0">Recording</span>
+                <span className="text-[11px] font-medium text-[#435DF9]/80 shrink-0 hidden sm:inline">Recording</span>
               </div>
               <button
                 type="button"
                 aria-label="Stop and send voice note"
                 onClick={() => void stopAndSendVoiceRecording()}
-                className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#435DF9] hover:bg-[#3249D6] text-white flex items-center justify-center shrink-0 transition-transform active:scale-95"
+                className="h-11 w-11 rounded-2xl bg-[#435DF9] hover:bg-[#3249D6] text-white flex items-center justify-center shrink-0 transition-transform active:scale-95"
               >
                 <Send className="w-5 h-5" />
               </button>
@@ -874,7 +874,7 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
                 type="button"
                 aria-label="Attach file, image, or link"
                 onClick={() => setAttachMenuOpen((v) => !v)}
-                className="min-h-[44px] min-w-[44px] rounded-xl hover:bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"
+                className="h-11 w-11 rounded-xl hover:bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"
               >
                 <Paperclip className="w-5 h-5" />
               </button>
@@ -884,14 +884,14 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder="Type a message..."
-                className="flex-1 min-h-[44px] px-4 rounded-2xl bg-slate-100/90 border border-transparent focus:bg-white focus:border-[#435DF9] text-sm text-slate-900"
+                className="flex-1 min-w-0 w-0 h-11 px-4 rounded-2xl bg-slate-100/90 border border-transparent focus:bg-white focus:border-[#435DF9] text-sm text-slate-900"
               />
 
               {text.trim() ? (
                 <button
                   type="submit"
                   aria-label="Send message"
-                  className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#435DF9] hover:bg-[#3249D6] text-white flex items-center justify-center shrink-0"
+                  className="h-11 w-11 rounded-2xl bg-[#435DF9] hover:bg-[#3249D6] text-white flex items-center justify-center shrink-0"
                 >
                   <Send className="w-5 h-5" />
                 </button>
@@ -900,7 +900,7 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
                   type="button"
                   aria-label="Record voice note"
                   onClick={() => void startVoiceRecording()}
-                  className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#111827] hover:bg-slate-800 text-white flex items-center justify-center shrink-0 transition-transform active:scale-95"
+                  className="h-11 w-11 rounded-2xl bg-[#111827] hover:bg-slate-800 text-white flex items-center justify-center shrink-0 transition-transform active:scale-95"
                 >
                   <Mic className="w-5 h-5" />
                 </button>

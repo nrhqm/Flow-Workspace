@@ -1,16 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Check, KeyRound, Mail, Menu, Pencil } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Check, KeyRound, Mail, Menu, Pencil } from 'lucide-react';
 import type { UserProfile } from '../types/workspace';
-import {
-  getExactAlarmSettingState,
-  getNotificationsEnabledPref,
-  getNotificationPermissionStatus,
-  isNativeAndroid,
-  openExactAlarmSettings,
-  requestAppNotificationPermission,
-  setNotificationsEnabledPref,
-  type NotificationPermissionSummary,
-} from '../services/notifications';
 import { convertImageFileToWebp } from '../utils/mediaUtils';
 import { validateAndSanitizeUpload } from '../utils/security';
 import { PATTERNS, validateOnboardingForm } from '../utils/workspaceLogic';
@@ -58,52 +48,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [credSaving, setCredSaving] = useState(false);
   const [credError, setCredError] = useState('');
   const [credSuccess, setCredSuccess] = useState('');
-
-  // Native Android & Web Notification Settings
-  const [notifEnabled, setNotifEnabled] = useState(() => getNotificationsEnabledPref());
-  const [notifPerm, setNotifPerm] = useState<NotificationPermissionSummary>('prompt');
-  const [exactAlarmState, setExactAlarmState] = useState<'granted' | 'denied' | 'unsupported'>('unsupported');
-  const nativeAndroid = isNativeAndroid();
-
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      const [perm, exact] = await Promise.all([
-        getNotificationPermissionStatus(),
-        getExactAlarmSettingState(),
-      ]);
-      if (!active) return;
-      setNotifPerm(perm);
-      setExactAlarmState(exact);
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const handleToggleNotifEnabled = async () => {
-    const next = !notifEnabled;
-    if (next) {
-      const perm = await requestAppNotificationPermission();
-      setNotifPerm(perm);
-    }
-    setNotificationsEnabledPref(next);
-    setNotifEnabled(next);
-  };
-
-  const handleRequestNotifPermission = async () => {
-    const perm = await requestAppNotificationPermission();
-    setNotifPerm(perm);
-    if (perm === 'granted') {
-      setNotificationsEnabledPref(true);
-      setNotifEnabled(true);
-    }
-  };
-
-  const handleOpenExactAlarm = async () => {
-    const res = await openExactAlarmSettings();
-    setExactAlarmState(res);
-  };
 
   const startPhotoLongPress = () => {
     longPressTimerRef.current = window.setTimeout(() => {
@@ -524,80 +468,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
           </section>
 
-          {/* 4. Notifications Card */}
-          <section className="bg-white rounded-3xl border border-slate-200/80 p-6 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-xl bg-[#EEF1FF] text-[#435DF9] flex items-center justify-center shrink-0">
-                  <Bell className="w-4 h-4" />
-                </span>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
-                  <p className="text-xs text-slate-500">
-                    Schedules, task reminders, activity updates &amp; messages
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={notifEnabled}
-                aria-label="Toggle workspace notifications"
-                onClick={() => void handleToggleNotifEnabled()}
-                className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${
-                  notifEnabled ? 'bg-[#435DF9]' : 'bg-slate-200'
-                }`}
-              >
-                <span
-                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    notifEnabled ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
-
-            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-slate-500">
-                System permission:{' '}
-                <strong className="text-slate-800">
-                  {notifPerm === 'granted'
-                    ? 'Allowed'
-                    : notifPerm === 'denied'
-                      ? 'Blocked in device settings'
-                      : notifPerm === 'prompt'
-                        ? 'Not requested yet'
-                        : 'Browser only'}
-                </strong>
-              </span>
-              {notifPerm !== 'granted' && notifPerm !== 'unsupported' && (
-                <button
-                  type="button"
-                  onClick={() => void handleRequestNotifPermission()}
-                  className="px-3.5 py-1.5 rounded-xl bg-[#EEF1FF] hover:bg-[#435DF9] text-[#435DF9] hover:text-white font-semibold transition-colors"
-                >
-                  Allow Notifications
-                </button>
-              )}
-            </div>
-
-            {nativeAndroid && exactAlarmState === 'denied' && (
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Allow <strong className="text-slate-900">Alarms &amp; reminders</strong> so
-                  upcoming schedule alerts ring on time even when closed.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenExactAlarm()}
-                  className="px-3.5 py-2 rounded-xl bg-[#111827] text-white text-xs font-semibold shrink-0"
-                >
-                  Enable
-                </button>
-              </div>
-            )}
-          </section>
-
-          {/* 5. Plain Log out card with black text */}
+          {/* 4. Plain Log out card with black text */}
           <button
             type="button"
             onClick={onLogout}

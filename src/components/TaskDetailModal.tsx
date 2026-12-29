@@ -127,20 +127,20 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
           aria-modal="true"
           aria-label={`Task details ${task.title}`}
           onClick={(e) => e.stopPropagation()}
-          className="w-full sm:max-w-xl bg-white border border-slate-200/80 rounded-t-[28px] sm:rounded-[28px] shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden touch-auto overscroll-contain animate-sheet-up"
+          className="w-full max-w-full sm:max-w-xl bg-white border border-slate-200/80 rounded-t-[28px] sm:rounded-[28px] shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden touch-auto overscroll-contain animate-sheet-up"
         >
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <span>{task.category}</span>
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+              <span className="truncate">{task.category}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-semibold text-[#435DF9]">{task.division}</span>
+              <span className="font-semibold text-[#435DF9] truncate">{task.division}</span>
               <span aria-hidden="true">·</span>
               <span className="font-semibold text-slate-700">{getStatusLabel(task.status)}</span>
             </div>
             <h2
-              className={`text-lg font-bold text-slate-900 mt-1 ${
+              className={`text-lg font-bold text-slate-900 mt-1 break-words ${
                 task.status === 'done' ? 'line-through text-slate-400' : ''
               }`}
             >
@@ -158,7 +158,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-5 space-y-6">
           {/* Quick Status Actions */}
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -323,7 +323,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
           <div className="pt-2 border-t border-slate-100">
             <h3 className="text-sm font-bold text-slate-900 mb-3">Notes &amp; Proof of Work</h3>
 
-            <div className="space-y-3 mb-4">
+            <div className="space-y-3">
               {notes.length === 0 ? (
                 <p className="text-xs text-slate-400 italic py-2">
                   No notes or work proofs attached yet.
@@ -332,18 +332,18 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                 notes.map((note) => (
                   <div
                     key={note.id}
-                    className="p-3.5 rounded-2xl bg-[#F7F8FC] border border-slate-200/70 space-y-2"
+                    className="p-3.5 rounded-2xl bg-[#F7F8FC] border border-slate-200/70 space-y-2 min-w-0"
                   >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-900">{note.authorName}</span>
-                      <span className="text-[11px] text-slate-400 tabular-nums">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-900 truncate">{note.authorName}</span>
+                      <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
                         {new Date(note.createdAt).toLocaleTimeString('en-GB', {
                           hour: '2-digit',
                           minute: '2-digit',
                         })}
                       </span>
                     </div>
-                    <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{note.content}</p>
+                    <p className="text-xs sm:text-sm text-slate-700 leading-relaxed break-words">{note.content}</p>
                     {note.proofType === 'photo' && note.proofUrl && (
                       <button
                         type="button"
@@ -365,80 +365,84 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                       <button
                         type="button"
                         onClick={() => downloadDocumentBlob(note.proofName!, note.proofUrl || '')}
-                        className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:border-[#435DF9]"
+                        className="max-w-full inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:border-[#435DF9]"
                       >
-                        <FileText className="w-4 h-4 text-[#435DF9]" />
-                        <span>{note.proofName}</span>
-                        <Download className="w-3.5 h-3.5 text-slate-400" />
+                        <FileText className="w-4 h-4 text-[#435DF9] shrink-0" />
+                        <span className="truncate">{note.proofName}</span>
+                        <Download className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       </button>
                     )}
                   </div>
                 ))
               )}
             </div>
-
-            <form onSubmit={handleSubmitNote} className="space-y-2.5">
-              {proofName && (
-                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#EEF1FF] text-xs text-[#435DF9]">
-                  <span className="truncate font-medium">
-                    Proof ({proofType === 'photo' ? 'Photo' : 'Document'}): {proofName}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProofType('none');
-                      setProofName('');
-                      setProofUrl('');
-                    }}
-                    className="p-0.5"
-                    aria-label="Remove attached proof"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {proofNotice && (
-                <div
-                  role="alert"
-                  className="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700"
-                >
-                  {proofNotice}
-                </div>
-              )}
-
-              <div className="flex items-center gap-2">
-                <label
-                  aria-label="Attach photo or document proof"
-                  className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <Paperclip className="w-4 h-4" />
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,.pdf,.xls,.xlsx,.csv"
-                    onChange={handleProofFile}
-                    className="hidden"
-                  />
-                </label>
-                <input
-                  type="text"
-                  value={noteText}
-                  onChange={(e) => setNoteText(e.target.value)}
-                  placeholder="Add a note or progress update..."
-                  className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:bg-white focus:border-[#435DF9]"
-                />
-                <button
-                  type="submit"
-                  disabled={submitting || (!noteText.trim() && proofType === 'none')}
-                  aria-label="Send note"
-                  className="min-h-[44px] min-w-[44px] rounded-xl bg-[#435DF9] hover:bg-[#3249D6] text-white flex items-center justify-center disabled:opacity-50 shrink-0"
-                >
-                  <Send className="w-4 h-4" />
-                </button>
-              </div>
-            </form>
           </div>
         </div>
+
+        {/* Fixed Bottom Note & Proof Composer — locked within modal width with safe-area padding */}
+        <form
+          onSubmit={handleSubmitNote}
+          className="w-full min-w-0 shrink-0 bg-white border-t border-slate-100 px-4 sm:px-6 pt-3 pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))] space-y-2.5"
+        >
+          {proofName && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#EEF1FF] text-xs text-[#435DF9] min-w-0">
+              <span className="truncate font-medium min-w-0">
+                Proof ({proofType === 'photo' ? 'Photo' : 'Document'}): {proofName}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setProofType('none');
+                  setProofName('');
+                  setProofUrl('');
+                }}
+                className="p-0.5 shrink-0"
+                aria-label="Remove attached proof"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {proofNotice && (
+            <div
+              role="alert"
+              className="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700"
+            >
+              {proofNotice}
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 w-full min-w-0">
+            <label
+              aria-label="Attach photo or document proof"
+              className="h-11 w-11 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <Paperclip className="w-4 h-4" />
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,.pdf,.xls,.xlsx,.csv"
+                onChange={handleProofFile}
+                className="hidden"
+              />
+            </label>
+            <input
+              type="text"
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              placeholder="Add a note or progress update..."
+              className="flex-1 min-w-0 w-0 h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:bg-white focus:border-[#435DF9]"
+            />
+            <button
+              type="submit"
+              disabled={submitting || (!noteText.trim() && proofType === 'none')}
+              aria-label="Send note"
+              className="h-11 w-11 rounded-xl bg-[#435DF9] hover:bg-[#3249D6] text-white flex items-center justify-center disabled:opacity-50 shrink-0 transition-colors"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </div>
+        </form>
       </div>
 
       {/* White Frosted Photo Preview — Tap anywhere to exit (no X button) */}

@@ -2,13 +2,19 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
+  LayoutGrid,
   Menu,
   PauseCircle,
   Plus,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
 import type { AppView, DirectoryMember, TaskStatus, WorkspaceTask } from '../types/workspace';
+import {
+  canPinAndroidHomeWidget,
+  requestPinAndroidHomeWidget,
+} from '../services/notifications';
 import {
   canDeleteTask,
   countTasksByTab,
@@ -17,17 +23,20 @@ import {
 } from '../utils/workspaceLogic';
 import { AvatarStack } from './Avatar';
 import { ModalPortal } from './ModalPortal';
+import { ShareTaskModal } from './ShareTaskModal';
 
 interface TodaysTaskViewProps {
   currentUid: string;
   tasks: WorkspaceTask[];
   directory: DirectoryMember[];
+  connectedUids?: string[];
   onNavigateView: (view: AppView) => void;
   onOpenNav: () => void;
   onOpenNewTask: () => void;
   onOpenTaskDetail: (task: WorkspaceTask) => void;
   onUpdateStatus: (taskId: string, status: TaskStatus) => Promise<void>;
   onDeleteTask: (taskId: string) => Promise<void>;
+  onShareTask?: (taskId: string, nextMemberIds: string[]) => Promise<void>;
   registerOverlayBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
@@ -35,17 +44,36 @@ export const TodaysTaskView: React.FC<TodaysTaskViewProps> = ({
   currentUid,
   tasks,
   directory,
+  connectedUids = [],
   onNavigateView,
   onOpenNav,
   onOpenNewTask,
   onOpenTaskDetail,
   onUpdateStatus,
   onDeleteTask,
+  onShareTask,
   registerOverlayBackHandler,
 }) => {
   const [filter, setFilter] = useState<'all' | 'open' | 'closed' | 'archived'>('all');
   const [actionTask, setActionTask] = useState<WorkspaceTask | null>(null);
+  const [shareModalTask, setShareModalTask] = useState<WorkspaceTask | null>(null);
+  const [canPinWidget, setCanPinWidget] = useState(false);
+  const [widgetNotice, setWidgetNotice] = useState('');
   const longPressTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    setCanPinWidget(canPinAndroidHomeWidget());
+  }, []);
+
+  const handlePinHomeWidget = () => {
+    const ok = requestPinAndroidHomeWidget();
+    setWidgetNotice(
+      ok
+        ? 'Confirm on the Android prompt to place Daily Tasks on your Home Screen.'
+        : 'Long-press your Android Home Screen → Widgets → Flow Workspace to add Daily Tasks.'
+    );
+    window.setTimeout(() => setWidgetNotice(''), 4500);
+  };
   const didLongPressRef = useRef(false);
   const touchStartX = useRef<number | null>(null);
 
@@ -55,16 +83,20 @@ export const TodaysTaskView: React.FC<TodaysTaskViewProps> = ({
 
   useEffect(() => {
     if (!registerOverlayBackHandler) return;
-    if (!actionTask) {
+    if (!actionTask && !shareModalTask) {
       registerOverlayBackHandler(null);
       return;
     }
     registerOverlayBackHandler(() => {
+      if (shareModalTask) {
+        setShareModalTask(null);
+        return true;
+      }
       setActionTask(null);
       return true;
     });
     return () => registerOverlayBackHandler(null);
-  }, [actionTask, registerOverlayBackHandler]);
+  }, [actionTask, shareModalTask, registerOverlayBackHandler]);
 
   const todayFormatted = useMemo(
     () =>
@@ -151,21 +183,41 @@ export const TodaysTaskView: React.FC<TodaysTaskViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-4 mb-4">
-            <div>
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="min-w-0">
               <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Today&apos;s Task</h1>
               <p className="text-xs sm:text-sm text-slate-400 mt-0.5">{todayFormatted}</p>
             </div>
 
-            <button
-              type="button"
-              onClick={onOpenNewTask}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#EEF1FF] hover:bg-[#435DF9] text-[#435DF9] hover:text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>New Task</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {canPinWidget && (
+                <button
+                  type="button"
+                  onClick={handlePinHomeWidget}
+                  aria-label="Add Daily Tasks widget to Android Home Screen"
+                  className="min-h-[40px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 text-[#435DF9]" />
+                  <span>Home Widget</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onOpenNewTask}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#EEF1FF] hover:bg-[#435DF9] text-[#435DF9] hover:text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New Task</span>
+              </button>
+            </div>
           </div>
+
+          {widgetNotice && (
+            <div className="mb-3 px-3.5 py-2 rounded-2xl bg-[#EEF1FF] text-[#435DF9] text-xs font-medium animate-slide-down">
+              {widgetNotice}
+            </div>
+          )}
 
           {/* Segmented Filter Tabs */}
           <div className="flex items-center gap-4 sm:gap-6 overflow-x-auto no-scrollbar pb-0.5">
@@ -334,6 +386,21 @@ export const TodaysTaskView: React.FC<TodaysTaskViewProps> = ({
               </div>
 
               <div className="p-3 space-y-1.5">
+                {actionTask.creatorId === currentUid && onShareTask && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = actionTask;
+                      setActionTask(null);
+                      setShareModalTask(target);
+                    }}
+                    className="w-full min-h-[48px] px-4 rounded-2xl hover:bg-[#EEF1FF] text-[#435DF9] text-sm font-semibold flex items-center gap-3"
+                  >
+                    <Share2 className="w-5 h-5" />
+                    <span>Share</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={async () => {
@@ -379,6 +446,16 @@ export const TodaysTaskView: React.FC<TodaysTaskViewProps> = ({
             </div>
           </div>
         </ModalPortal>
+      )}
+      {shareModalTask && onShareTask && (
+        <ShareTaskModal
+          task={shareModalTask}
+          currentUid={currentUid}
+          directory={directory}
+          connectedUids={connectedUids}
+          onClose={() => setShareModalTask(null)}
+          onSaveMembers={onShareTask}
+        />
       )}
     </div>
   );

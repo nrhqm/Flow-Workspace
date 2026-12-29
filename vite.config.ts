@@ -12,7 +12,15 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'favicon-32x32.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: [
+          'icon.svg',
+          'favicon-32x32.png',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+          'sw-notifications.js',
+        ],
         manifest: {
           id: '/',
           name: 'Flow Workspace',
@@ -44,8 +52,32 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Add New Schedule',
+              short_name: 'Add Schedule',
+              description: 'Create a new daily schedule directly',
+              url: '/?action=new_schedule',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: "Today's Task",
+              short_name: 'Daily Tasks',
+              description: "Open today's daily tasks",
+              url: '/?view=today',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Messages',
+              short_name: 'Messages',
+              description: 'Open team messages and communities',
+              url: '/?view=messages',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
         },
         workbox: {
+          importScripts: ['/sw-notifications.js'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           globIgnores: ['assets/aistudio/**', 'android-assets/**'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
@@ -101,6 +133,10 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const aistudioAttachments = path.resolve(distDir, 'assets/aistudio');
+          if (fs.existsSync(aistudioAttachments)) {
+            fs.rmSync(aistudioAttachments, {recursive: true, force: true});
           }
         },
       },
