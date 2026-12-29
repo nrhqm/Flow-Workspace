@@ -1147,6 +1147,10 @@ function FlowWorkspaceApp() {
           return;
         }
         // If code 10 (SHA-1 not yet registered in Firebase Console), fall through to WebView OAuth popup
+        if (nativeResult.code && nativeResult.code !== 10) {
+          setAuthError(`Native Google Sign-In error (${nativeResult.code}): ${nativeResult.error || 'Try again.'}`);
+          return;
+        }
       }
 
       // 2. Web & Fallback OAuth popup

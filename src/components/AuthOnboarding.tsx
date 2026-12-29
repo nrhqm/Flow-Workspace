@@ -419,9 +419,13 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
             </span>
           </div>
 
-          <h1 className="text-[31px] font-bold text-black tracking-tight mt-8 mb-6 leading-none">
+          <h1 className="text-[31px] font-bold text-black tracking-tight mt-8 mb-3 leading-none">
             Log in
           </h1>
+          <p className="text-xs text-slate-500 leading-relaxed mb-6">
+            Sign in directly with your Google account to access your schedule, daily tasks, and
+            realtime team workspace.
+          </p>
 
           {authError && (
             <div
@@ -432,113 +436,43 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
             </div>
           )}
 
-          <form onSubmit={handleLoginFormSubmit} className="space-y-4">
-            <div className="absolute -left-[9999px] top-0 h-0 w-0 overflow-hidden" aria-hidden="true">
-              <label htmlFor="workspace-website">Website</label>
-              <input
-                id="workspace-website"
-                name="website"
-                type="text"
-                tabIndex={-1}
-                autoComplete="off"
-                value={botTrap}
-                onChange={(e) => setBotTrap(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <input
-                type="email"
-                aria-label="Email address"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="e-mail address"
-                className="w-full h-[54px] px-6 rounded-full bg-white border border-slate-400/80 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#435DF9] transition-colors"
-              />
-            </div>
-
-            <div className="w-full h-[54px] pl-6 pr-2 rounded-full bg-white border border-slate-400/80 focus-within:border-[#435DF9] flex items-center gap-2 transition-colors">
-              <input
-                type="password"
-                aria-label="Password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="password"
-                className="flex-1 min-w-0 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-              />
+          <div className="space-y-4">
+            {/* Legal micro-text + Direct Google Sign-In Button */}
+            <div className="pt-2 flex flex-col gap-4">
               <button
                 type="button"
-                onClick={() => {
-                  setForgotEmail(email);
-                  setForgotMessage('');
-                  setForgotOpen(true);
-                }}
-                className="h-9 px-5 rounded-full bg-[#8A8A8A] hover:bg-slate-600 text-white text-xs font-medium shrink-0 transition-colors"
+                disabled={loading}
+                onClick={() => void onGoogleLogin()}
+                aria-label="Continue with Google"
+                className="w-full h-[54px] px-6 rounded-full bg-black hover:bg-slate-900 text-white font-semibold text-sm tracking-tight flex items-center justify-center gap-3 shadow-sm transition-all active:scale-[0.99] disabled:opacity-60"
               >
-                i forgot
+                <svg className="w-[20px] h-[20px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.86-3c-.98.66-2.23 1.06-3.42 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                  />
+                </svg>
+                <span>{loading ? 'Signing in...' : 'Continue with Google'}</span>
               </button>
-            </div>
 
-            {/* Legal micro-text + Merged Black Metaball [Login + Google G] Button */}
-            <div className="pt-2 flex items-center justify-between gap-2.5">
-              <p className="text-[7.5px] sm:text-[8px] leading-[1.32] text-slate-600 text-justify max-w-[144px]">
+              <p className="text-[10px] leading-[1.4] text-slate-500 text-center px-2">
                 By logging in with your Google account, you acknowledge and agree to the
                 application&apos;s Terms and Conditions of Use.
               </p>
-
-              {/* Merged Black Metaball Shape matching mockup */}
-              <div className="relative w-[178px] h-[50px] shrink-0 select-none">
-                <svg
-                  viewBox="0 0 178 50"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="absolute inset-0 w-full h-full pointer-events-none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M25 0H104C112.5 0 118 4.2 122.5 7.4C125.5 9.5 128.5 9.5 131.5 7.4C136 4.2 141.5 0 153 0C166.8 0 178 11.2 178 25C178 38.8 166.8 50 153 50C141.5 50 136 45.8 131.5 42.6C128.5 40.5 125.5 40.5 122.5 42.6C118 45.8 112.5 50 104 50H25C11.2 50 0 38.8 0 25C0 11.2 11.2 0 25 0Z"
-                    fill="#000000"
-                  />
-                </svg>
-
-                <div className="relative z-10 w-full h-full flex items-center">
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-[126px] h-full rounded-l-full text-white font-semibold text-base tracking-tight flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-60"
-                  >
-                    {loading ? '...' : 'Login'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={onGoogleLogin}
-                    aria-label="Continue with Google"
-                    className="w-[52px] h-full rounded-r-full flex items-center justify-center hover:scale-105 transition-transform disabled:opacity-60"
-                  >
-                    <svg className="w-[22px] h-[22px]" viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        fill="#EA4335"
-                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                      />
-                      <path
-                        fill="#4285F4"
-                        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.86-3c-.98.66-2.23 1.06-3.42 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                      />
-                    </svg>
-                  </button>
-                </div>
-              </div>
             </div>
-          </form>
+          </div>
 
           <div className="mt-9 text-center">
             <button
