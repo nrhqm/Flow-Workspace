@@ -41,7 +41,18 @@ jobs:
         run: npm run lint
 
       - name: Build production web bundle
+        env:
+          VITE_PUSH_WORKER_URL: ${{ vars.VITE_PUSH_WORKER_URL }}
         run: npm run build
+
+      - name: Stage google-services.json if provided
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$FIREBASE_GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > google-services.json
+            echo "google-services.json staged for FCM push support."
+          fi
 
       - name: Set up Java 21 (Temurin)
         uses: actions/setup-java@v4

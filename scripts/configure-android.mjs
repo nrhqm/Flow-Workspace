@@ -1587,8 +1587,18 @@ if (fs.existsSync(manifestPath)) {
     );
   }
 
-  // Register Direct Reply Receiver & Daily Tasks Home Screen Widget Provider + RemoteViewsService
+  // Register Direct Reply Receiver, Daily Tasks Widget, & FCM Default Notification Metadata
   const nativeComponentsXml = `
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_flow" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/ic_launcher_background" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="flow_workspace_alerts" />
+
         <receiver
             android:name=".FlowReplyReceiver"
             android:exported="false">
@@ -1623,7 +1633,7 @@ if (fs.existsSync(manifestPath)) {
   fs.writeFileSync(manifestPath, manifest);
 }
 
-// 7. Add Google Play Services Auth dependency to android/app/build.gradle for Native Google Account Picker
+// 7. Add Google Play Services Auth dependency & optional google-services.json for FCM Push
 const appBuildGradlePath = path.join(androidDir, 'app', 'build.gradle');
 if (fs.existsSync(appBuildGradlePath)) {
   let gradle = fs.readFileSync(appBuildGradlePath, 'utf8');
@@ -1632,8 +1642,33 @@ if (fs.existsSync(appBuildGradlePath)) {
       /dependencies\s*\{/,
       `dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.2.0'`
     );
-    fs.writeFileSync(appBuildGradlePath, gradle);
   }
+
+  const googleServicesSrc = path.join(rootDir, 'google-services.json');
+  const googleServicesDst = path.join(androidDir, 'app', 'google-services.json');
+  if (fs.existsSync(googleServicesSrc)) {
+    fs.copyFileSync(googleServicesSrc, googleServicesDst);
+    if (!gradle.includes('com.google.gms.google-services')) {
+      gradle = gradle.replace(
+        /apply plugin:\s*'com\.android\.application'/,
+        `apply plugin: 'com.android.application'\napply plugin: 'com.google.gms.google-services'`
+      );
+    }
+    const rootGradlePath = path.join(androidDir, 'build.gradle');
+    if (fs.existsSync(rootGradlePath)) {
+      let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
+      if (!rootGradle.includes('com.google.gms:google-services')) {
+        rootGradle = rootGradle.replace(
+          /dependencies\s*\{/,
+          `dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'`
+        );
+        fs.writeFileSync(rootGradlePath, rootGradle);
+      }
+    }
+    console.log('Bundled google-services.json into Android APK for background FCM Push.');
+  }
+
+  fs.writeFileSync(appBuildGradlePath, gradle);
 }
 
 console.log(

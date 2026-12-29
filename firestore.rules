@@ -466,5 +466,21 @@ service cloud.firestore {
         );
       allow delete: if false;
     }
+
+    // 6. Owner-Private FCM Push Device Tokens (for killed-app Android notifications)
+    match /userFcmTokens/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && incoming().keys().hasAll(['uid', 'token', 'platform', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'token', 'platform', 'updatedAt'])
+        && incoming().uid == request.auth.uid
+        && isValidString(incoming().token, 20, 4096)
+        && incoming().platform in ['android', 'web']
+        && incoming().updatedAt == request.time;
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+    }
   }
 }

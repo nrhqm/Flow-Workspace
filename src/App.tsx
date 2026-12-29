@@ -93,7 +93,9 @@ import {
   isLocalMutationSuppressed,
   isNativeAndroid,
   markLocalMutation,
+  registerNativeFcmPush,
   requestAppNotificationPermission,
+  sendRemotePushAlert,
   subscribeNativeNotificationTap,
   syncAndroidDailyTaskWidget,
   syncUpcomingTaskReminders,
@@ -635,6 +637,7 @@ function FlowWorkspaceApp() {
     document.addEventListener('visibilitychange', onVisSync);
 
     let unsubTap: (() => void) | null = null;
+    let unsubPush: (() => void) | null = null;
     void (async () => {
       if (isNativeAndroid()) {
         await ensureAndroidNotificationChannel();
@@ -645,6 +648,21 @@ function FlowWorkspaceApp() {
           androidPermRequestedForUidRef.current.add(activeUid);
           await requestAppNotificationPermission();
         }
+        unsubPush = await registerNativeFcmPush(
+          (fcmToken) => {
+            void setDoc(
+              doc(db, 'userFcmTokens', activeUid),
+              {
+                uid: activeUid,
+                token: fcmToken,
+                platform: 'android',
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            ).catch(() => {});
+          },
+          handleNotificationNavigate
+        );
       }
       unsubTap = await subscribeNativeNotificationTap(
         handleNotificationNavigate,
@@ -658,6 +676,7 @@ function FlowWorkspaceApp() {
       window.removeEventListener('flow:native-sync', onNativeSync);
       document.removeEventListener('visibilitychange', onVisSync);
       unsubTap?.();
+      unsubPush?.();
     };
   }, [
     authReady,
@@ -1578,6 +1597,20 @@ function FlowWorkspaceApp() {
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
+            const recipients = newTask.memberIds.filter((m) => m !== profile.uid);
+            if (recipients.length > 0) {
+              void firebaseUser.getIdToken().then((idTok) =>
+                sendRemotePushAlert(idTok, {
+                  recipientUids: recipients,
+                  title: `New Schedule · ${newTask.division}`,
+                  body: `${profile.name} scheduled "${newTask.title}" (${newTask.date} ${newTask.startTime})`,
+                  kind: 'new_schedule',
+                  targetView: 'schedule',
+                  taskId: id,
+                  taskDate: newTask.date,
+                })
+              );
+            }
           } catch (err) {
             handleFirestoreError(err, OperationType.CREATE, `tasks/${id}`);
           }
@@ -1671,6 +1704,22 @@ function FlowWorkspaceApp() {
                 updatedAt: serverTimestamp(),
               });
             });
+            const addedRecipients = mergedMembers.filter(
+              (m) => m !== profile.uid && !target.memberIds.includes(m)
+            );
+            if (addedRecipients.length > 0) {
+              void firebaseUser.getIdToken().then((idTok) =>
+                sendRemotePushAlert(idTok, {
+                  recipientUids: addedRecipients,
+                  title: 'Added to Schedule',
+                  body: `${profile.name} added you to "${target.title}" (${target.date} ${target.startTime})`,
+                  kind: 'added_to_schedule',
+                  targetView: 'today',
+                  taskId,
+                  taskDate: target.date,
+                })
+              );
+            }
           } catch (err) {
             handleFirestoreError(err, OperationType.UPDATE, `tasks/${taskId}`);
           }
@@ -2029,6 +2078,28 @@ function FlowWorkspaceApp() {
           updatedAt: serverTimestamp(),
         });
         await batch.commit();
+
+        const recipients = (thread?.memberIds || []).filter(
+          (uid) =>
+            uid !== profile.uid &&
+            !(thread?.mutedBy || []).includes(uid) &&
+            !(thread?.leftMemberIds || []).includes(uid)
+        );
+        if (recipients.length > 0) {
+          void firebaseUser.getIdToken().then((idTok) =>
+            sendRemotePushAlert(idTok, {
+              recipientUids: recipients,
+              title: thread?.type === 'community' ? thread.name : profile.name,
+              body:
+                thread?.type === 'community'
+                  ? `${profile.name}: ${payload.text}`
+                  : payload.text,
+              kind: 'incoming_message',
+              targetView: 'messages',
+              chatId: payload.chatId,
+            })
+          );
+        }
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `chats/${payload.chatId}/messages/${msgId}`);
       }

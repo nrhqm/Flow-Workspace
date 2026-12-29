@@ -1,0 +1,8 @@
+name = "flow-workspace-push"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "firm-perigee-9tpdm"
+FIRESTORE_DATABASE_ID = "ai-studio-fdf5939d-7e85-4745-83a3-fb52a60d252f"
+ALLOWED_ORIGINS = "https://myflowspace.pages.dev,http://localhost:3000,http://localhost"

@@ -1,5 +1,6 @@
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
+import { PushNotifications } from '@capacitor/push-notifications';
 import type { TaskStatus, WorkspaceTask } from '../types/workspace';
 import type {
   NotificationEventSpec,
@@ -521,6 +522,90 @@ export async function subscribeNativeNotificationTap(
   return () => {
     for (const fn of cleanups) fn();
   };
+}
+
+export interface RemotePushAlertPayload {
+  recipientUids: string[];
+  title: string;
+  body: string;
+  kind?: string;
+  targetView?: string;
+  taskId?: string;
+  taskDate?: string;
+  chatId?: string;
+}
+
+export async function registerNativeFcmPush(
+  onToken: (token: string) => void,
+  onTap: (payload: NotificationTapPayload) => void
+): Promise<() => void> {
+  if (!isNativeAndroid()) return () => {};
+  const handles: PluginListenerHandle[] = [];
+
+  try {
+    await ensureAndroidNotificationChannel();
+    const perm = await PushNotifications.checkPermissions();
+    let receiveState = perm.receive;
+    if (receiveState !== 'granted') {
+      const req = await PushNotifications.requestPermissions();
+      receiveState = req.receive;
+    }
+    if (receiveState !== 'granted') return () => {};
+
+    handles.push(
+      await PushNotifications.addListener('registration', (token) => {
+        if (token?.value) onToken(token.value);
+      })
+    );
+    handles.push(
+      await PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+        const data = (action.notification?.data || {}) as Partial<NotificationTapPayload>;
+        if (data.targetView) {
+          onTap({
+            kind: data.kind || 'incoming_message',
+            targetView: data.targetView,
+            taskId: data.taskId,
+            taskDate: data.taskDate,
+            chatId: data.chatId,
+          });
+        }
+      })
+    );
+
+    await PushNotifications.register();
+  } catch {
+    // Gracefully skip when google-services.json has not been added to the APK yet
+  }
+
+  return () => {
+    for (const h of handles) {
+      void h.remove();
+    }
+  };
+}
+
+export async function sendRemotePushAlert(
+  firebaseIdToken: string | undefined,
+  payload: RemotePushAlertPayload
+): Promise<void> {
+  const workerUrl = (
+    (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+      ?.VITE_PUSH_WORKER_URL || ''
+  ).trim();
+  if (!workerUrl || !firebaseIdToken || payload.recipientUids.length === 0) return;
+
+  try {
+    await fetch(workerUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${firebaseIdToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Non-blocking best-effort background push
+  }
 }
 
 export function syncAndroidDailyTaskWidget(tasks: WorkspaceTask[], todayIso: string): void {
