@@ -214,10 +214,14 @@ export default {
     const accessToken = await getGoogleAccessToken(sa);
 
     let sent = 0;
+    const errors: string[] = [];
     await Promise.all(
       recipients.map(async (uid) => {
         const storedRaw = await env.FCM_TOKENS.get(`fcm:${uid}`);
-        if (!storedRaw) return;
+        if (!storedRaw) {
+          errors.push(`no_token:${uid}`);
+          return;
+        }
         let fcmToken = '';
         try {
           const parsed = JSON.parse(storedRaw) as { token?: string };
@@ -225,7 +229,10 @@ export default {
         } catch {
           fcmToken = storedRaw;
         }
-        if (!fcmToken) return;
+        if (!fcmToken) {
+          errors.push(`empty_token:${uid}`);
+          return;
+        }
 
         const fcmRes = await fetch(
           `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(fcmProjectId)}/messages:send`,
@@ -249,7 +256,6 @@ export default {
                     icon: 'ic_stat_flow',
                     color: '#435DF9',
                     sound: 'default',
-                    click_action: 'FCM_PLUGIN_ACTIVITY',
                   },
                 },
                 data: {
@@ -263,11 +269,17 @@ export default {
             }),
           }
         );
-        if (fcmRes.ok) sent += 1;
+        if (fcmRes.ok) {
+          sent += 1;
+        } else {
+          const errText = await fcmRes.text().catch(() => String(fcmRes.status));
+          console.error(`FCM send failed for ${uid}: ${fcmRes.status} ${errText}`);
+          errors.push(`fcm_${fcmRes.status}:${uid}`);
+        }
       })
     );
 
-    return new Response(JSON.stringify({ sent }), {
+    return new Response(JSON.stringify({ sent, errors }), {
       status: 200,
       headers: { ...cors, 'Content-Type': 'application/json' },
     });

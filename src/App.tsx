@@ -1154,9 +1154,8 @@ function FlowWorkspaceApp() {
     } catch (error) {
       const code = (error as { code?: string })?.code || '';
       if (
-        code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment' ||
-        (Capacitor.isNativePlatform() && code === 'auth/cancelled-popup-request')
+        !Capacitor.isNativePlatform() &&
+        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
       ) {
         try {
           await signInWithRedirect(auth, googleProvider);
