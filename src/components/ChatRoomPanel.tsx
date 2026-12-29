@@ -165,6 +165,11 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
 
   // Fullscreen image viewer inside chat (White overlay, tap anywhere to exit, NO X button)
   const [lightboxImage, setLightboxImage] = useState<ChatAttachment | null>(null);
+  const feedEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+  }, [thread.id, messages.length]);
 
   const cleanupRecordingResources = () => {
     if (recordTimerRef.current) {
@@ -572,7 +577,7 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#EFEAE2]/55 relative overflow-hidden animate-slide-left">
+    <div className="flex-1 min-h-0 flex flex-col h-full bg-[#EFEAE2]/55 relative overflow-hidden animate-slide-left">
       {/* Chat Header */}
       <div className="bg-white border-b border-slate-200/80 px-4 py-3 flex items-center justify-between gap-3 shrink-0 z-10">
         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -613,7 +618,7 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
       </div>
 
       {/* Messages Feed */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-3">
         {messages.map((msg) => {
           const isOwn = msg.senderId === currentUid;
           const timeStr = new Date(msg.createdAt).toLocaleTimeString('en-GB', {
@@ -778,6 +783,7 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
             </div>
           );
         })}
+        <div ref={feedEndRef} className="h-px" aria-hidden="true" />
       </div>
 
       {/* Microphone Feedback Notice */}

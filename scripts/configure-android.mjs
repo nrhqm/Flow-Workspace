@@ -69,7 +69,7 @@ fs.writeFileSync(
     <string name="shortcut_add_schedule_short">Add Schedule</string>
     <string name="shortcut_add_schedule_long">Add New Schedule</string>
     <string name="shortcut_daily_tasks_short">Daily Tasks</string>
-    <string name="shortcut_daily_tasks_long">Today\'s Task</string>
+    <string name="shortcut_daily_tasks_long">Today\\'s Task</string>
 </resources>
 `
 );

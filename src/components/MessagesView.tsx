@@ -307,12 +307,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   };
 
   return (
-    <div className="flex-1 h-screen flex bg-[#F5F6FA] overflow-hidden">
+    <div className="flex-1 h-[100dvh] min-h-0 flex bg-[#F5F6FA] overflow-hidden">
       {/* LEFT COLUMN: Messages / Chats List */}
       <section
         className={`${
           mobileShowRoom ? 'hidden md:flex' : 'flex'
-        } w-full md:w-[360px] lg:w-[390px] bg-white border-r border-slate-200/80 flex-col h-full shrink-0 relative`}
+        } w-full md:w-[360px] lg:w-[390px] bg-white border-r border-slate-200/80 flex-col h-full min-h-0 shrink-0 relative`}
       >
         <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-slate-100">
           <div className="flex items-center justify-between gap-2 mb-3">
@@ -385,7 +385,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         </div>
 
         {/* Chats List */}
-        <div className="flex-1 overflow-y-auto px-3 py-3 pb-24 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3 pb-24 space-y-2">
           <div className="px-2 pb-1 flex items-center justify-between relative">
             <span className="text-xs font-bold text-slate-700">
               {showArchived ? 'Archived Chats' : 'Chats'}
@@ -598,7 +598,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
       </section>
 
       {/* RIGHT COLUMN: Chat Room */}
-      <section className={`${mobileShowRoom ? 'flex' : 'hidden md:flex'} flex-1 h-full min-w-0`}>
+      <section className={`${mobileShowRoom ? 'flex' : 'hidden md:flex'} flex-1 h-full min-h-0 min-w-0`}>
         {activeThread ? (
           <ChatRoomPanel
             key={activeThread.id}

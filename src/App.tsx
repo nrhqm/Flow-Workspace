@@ -2252,7 +2252,11 @@ function FlowWorkspaceApp() {
   }
 
   return (
-    <div className="min-h-screen flex bg-[#F5F6FA] text-slate-900">
+    <div
+      className={`${
+        activeView === 'messages' ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'
+      } flex bg-[#F5F6FA] text-slate-900`}
+    >
       <NavigationChrome
         activeView={activeView}
         unreadMessagesCount={unreadMessagesCount}
@@ -2261,7 +2265,12 @@ function FlowWorkspaceApp() {
         onSelectView={navigateToView}
       />
 
-      <div key={activeView} className="flex-1 min-w-0 flex flex-col animate-page-enter">
+      <div
+        key={activeView}
+        className={`flex-1 min-w-0 flex flex-col animate-page-enter ${
+          activeView === 'messages' ? 'h-[100dvh] min-h-0 overflow-hidden' : ''
+        }`}
+      >
         {activeView === 'schedule' && (
           <ScheduleView
             profile={profile}
