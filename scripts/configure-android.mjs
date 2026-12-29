@@ -1082,7 +1082,7 @@ public class FlowNativeBridge {
         try {
             String cleanName = (filename == null || filename.trim().isEmpty())
                 ? "flow-attachment"
-                : filename.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+                : filename.replaceAll("[^a-zA-Z0-9._ -]", "_").trim();
             String resolvedMime = (mimeType == null || mimeType.trim().isEmpty())
                 ? "application/octet-stream"
                 : mimeType.trim();
