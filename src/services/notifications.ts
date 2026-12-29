@@ -584,6 +584,34 @@ export async function registerNativeFcmPush(
   };
 }
 
+export async function registerRemotePushToken(
+  firebaseIdToken: string | undefined,
+  fcmToken: string
+): Promise<void> {
+  const workerUrl = (
+    (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+      ?.VITE_PUSH_WORKER_URL || ''
+  ).trim();
+  if (!workerUrl || !firebaseIdToken || !fcmToken) return;
+
+  try {
+    await fetch(workerUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${firebaseIdToken}`,
+      },
+      body: JSON.stringify({
+        action: 'register',
+        token: fcmToken,
+        platform: 'android',
+      }),
+    });
+  } catch {
+    // Non-blocking best-effort token registration
+  }
+}
+
 export async function sendRemotePushAlert(
   firebaseIdToken: string | undefined,
   payload: RemotePushAlertPayload

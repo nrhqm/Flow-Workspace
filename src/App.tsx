@@ -94,6 +94,7 @@ import {
   isNativeAndroid,
   markLocalMutation,
   registerNativeFcmPush,
+  registerRemotePushToken,
   requestAppNotificationPermission,
   sendRemotePushAlert,
   subscribeNativeNotificationTap,
@@ -650,16 +651,9 @@ function FlowWorkspaceApp() {
         }
         unsubPush = await registerNativeFcmPush(
           (fcmToken) => {
-            void setDoc(
-              doc(db, 'userFcmTokens', activeUid),
-              {
-                uid: activeUid,
-                token: fcmToken,
-                platform: 'android',
-                updatedAt: serverTimestamp(),
-              },
-              { merge: true }
-            ).catch(() => {});
+            void auth.currentUser?.getIdToken().then((idToken) => {
+              void registerRemotePushToken(idToken, fcmToken);
+            });
           },
           handleNotificationNavigate
         );

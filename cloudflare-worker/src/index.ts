@@ -1,9 +1,14 @@
+interface KVNamespaceLike {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string): Promise<void>;
+}
+
 interface Env {
-  FIREBASE_PROJECT_ID: string;
-  FIRESTORE_DATABASE_ID: string;
+  FCM_PROJECT_ID?: string;
   ALLOWED_ORIGINS?: string;
+  FCM_TOKENS: KVNamespaceLike;
   FIREBASE_SERVICE_ACCOUNT: string; // JSON string secret via `wrangler secret put FIREBASE_SERVICE_ACCOUNT`
-  FIREBASE_WEB_API_KEY: string; // Firebase Web API Key via `wrangler secret put FIREBASE_WEB_API_KEY`
+  FIREBASE_WEB_API_KEY: string; // Firebase Web API Key (auth project) via `wrangler secret put FIREBASE_WEB_API_KEY`
 }
 
 interface ServiceAccount {
@@ -12,7 +17,14 @@ interface ServiceAccount {
   project_id?: string;
 }
 
-interface PushRequestBody {
+interface RegisterTokenBody {
+  action: 'register';
+  token: string;
+  platform?: string;
+}
+
+interface PushSendBody {
+  action?: 'send';
   recipientUids: string[];
   title: string;
   body: string;
@@ -22,6 +34,8 @@ interface PushRequestBody {
   taskDate?: string;
   chatId?: string;
 }
+
+type WorkerRequestBody = RegisterTokenBody | PushSendBody;
 
 function base64UrlEncode(input: Uint8Array | string): string {
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -57,10 +71,7 @@ async function getGoogleAccessToken(sa: ServiceAccount): Promise<string> {
   const claimSet = base64UrlEncode(
     JSON.stringify({
       iss: sa.client_email,
-      scope: [
-        'https://www.googleapis.com/auth/firebase.messaging',
-        'https://www.googleapis.com/auth/datastore',
-      ].join(' '),
+      scope: 'https://www.googleapis.com/auth/firebase.messaging',
       aud: 'https://oauth2.googleapis.com/token',
       iat: nowSec,
       exp: nowSec + 3600,
@@ -117,26 +128,6 @@ async function verifyFirebaseCaller(idToken: string, apiKey: string): Promise<st
   return data.users?.[0]?.localId || null;
 }
 
-async function fetchUserFcmToken(
-  projectId: string,
-  databaseId: string,
-  accessToken: string,
-  uid: string
-): Promise<string | null> {
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    projectId
-  )}/databases/${encodeURIComponent(databaseId)}/documents/userFcmTokens/${encodeURIComponent(uid)}`;
-
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!res.ok) return null;
-  const doc = (await res.json()) as {
-    fields?: { token?: { stringValue?: string } };
-  };
-  return doc.fields?.token?.stringValue || null;
-}
-
 function buildCorsHeaders(origin: string | null, allowedRaw?: string): Record<string, string> {
   const allowed = (allowedRaw || 'https://myflowspace.pages.dev')
     .split(',')
@@ -183,7 +174,30 @@ export default {
       });
     }
 
-    const body = (await request.json()) as PushRequestBody;
+    const body = (await request.json()) as WorkerRequestBody;
+
+    if (body.action === 'register') {
+      const token = typeof body.token === 'string' ? body.token.trim() : '';
+      if (!token) {
+        return new Response(JSON.stringify({ error: 'Missing token' }), {
+          status: 400,
+          headers: { ...cors, 'Content-Type': 'application/json' },
+        });
+      }
+      await env.FCM_TOKENS.put(
+        `fcm:${callerUid}`,
+        JSON.stringify({
+          token,
+          platform: body.platform || 'android',
+          updatedAt: Date.now(),
+        })
+      );
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { ...cors, 'Content-Type': 'application/json' },
+      });
+    }
+
     const recipients = Array.from(
       new Set((body.recipientUids || []).filter((uid) => typeof uid === 'string' && uid !== callerUid))
     ).slice(0, 50);
@@ -196,22 +210,25 @@ export default {
     }
 
     const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT) as ServiceAccount;
-    const projectId = env.FIREBASE_PROJECT_ID || sa.project_id || 'firm-perigee-9tpdm';
+    const fcmProjectId = env.FCM_PROJECT_ID || sa.project_id || 'flow-workspace-push';
     const accessToken = await getGoogleAccessToken(sa);
 
     let sent = 0;
     await Promise.all(
       recipients.map(async (uid) => {
-        const fcmToken = await fetchUserFcmToken(
-          projectId,
-          env.FIRESTORE_DATABASE_ID,
-          accessToken,
-          uid
-        );
+        const storedRaw = await env.FCM_TOKENS.get(`fcm:${uid}`);
+        if (!storedRaw) return;
+        let fcmToken = '';
+        try {
+          const parsed = JSON.parse(storedRaw) as { token?: string };
+          fcmToken = parsed.token || '';
+        } catch {
+          fcmToken = storedRaw;
+        }
         if (!fcmToken) return;
 
         const fcmRes = await fetch(
-          `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`,
+          `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(fcmProjectId)}/messages:send`,
           {
             method: 'POST',
             headers: {

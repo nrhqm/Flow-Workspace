@@ -3,6 +3,11 @@ main = "src/index.ts"
 compatibility_date = "2025-01-01"
 
 [vars]
-FIREBASE_PROJECT_ID = "firm-perigee-9tpdm"
-FIRESTORE_DATABASE_ID = "ai-studio-fdf5939d-7e85-4745-83a3-fb52a60d252f"
+FCM_PROJECT_ID = "flow-workspace-push"
 ALLOWED_ORIGINS = "https://myflowspace.pages.dev,http://localhost:3000,http://localhost"
+
+# Create once via: npx wrangler kv namespace create FCM_TOKENS
+# Then paste the returned id below before running `npx wrangler deploy`:
+[[kv_namespaces]]
+binding = "FCM_TOKENS"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
