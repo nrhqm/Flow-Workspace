@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
+  createUserWithEmailAndPassword,
   getRedirectResult,
   onAuthStateChanged,
   reauthenticateWithPopup,
@@ -1135,6 +1136,36 @@ function FlowWorkspaceApp() {
       await signInWithEmailAndPassword(auth, email, password);
     } catch (error) {
       const code = (error as { code?: string })?.code || '';
+      if (code === 'auth/user-not-found' || code === 'auth/invalid-credential') {
+        if (password.length < 6) {
+          setAuthError('Password must be at least 6 characters.');
+          return;
+        }
+        try {
+          await createUserWithEmailAndPassword(auth, email, password);
+          return;
+        } catch (createErr) {
+          const createCode = (createErr as { code?: string })?.code || '';
+          if (createCode === 'auth/email-already-in-use') {
+            setAuthError(
+              'Wrong password, or this email uses Google Sign-In. Tap the Google (G) button or "i forgot" to set/reset your password.'
+            );
+          } else if (createCode === 'auth/weak-password') {
+            setAuthError('Password must be at least 6 characters.');
+          } else if (createCode === 'auth/invalid-email') {
+            setAuthError('Please enter a valid email address.');
+          } else if (createCode === 'auth/operation-not-allowed') {
+            setAuthError(
+              'Email/Password login is not enabled in Firebase Authentication yet. Tap the Google button to sign in.'
+            );
+          } else {
+            setAuthError(
+              'Wrong email/password, or this email uses Google Sign-In. Tap the Google (G) button to sign in.'
+            );
+          }
+          return;
+        }
+      }
       if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
         setAuthError(
           'Email/Password login is not enabled in Firebase Authentication yet. Tap the Google button to sign in.'
