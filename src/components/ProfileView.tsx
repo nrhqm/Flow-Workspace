@@ -266,63 +266,48 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
 
             {/* Visibility Mode Selection */}
-            <section className="bg-white rounded-3xl border border-slate-200/80 p-6 space-y-3">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">Account Visibility</h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Control who can find your account, add you to contacts, and see your chat history.
-                </p>
-              </div>
+            <section className="bg-white rounded-3xl border border-slate-200/80 p-6 space-y-3.5">
+              <h2 className="text-sm font-bold text-slate-900">Account Visibility</h2>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => setVisibilityDraft('public')}
-                  className={`p-4 rounded-2xl border text-left transition-all ${
+                  className={`px-4 py-3.5 rounded-2xl border text-left transition-all flex items-center justify-between gap-2 ${
                     visibilityDraft === 'public'
                       ? 'border-[#435DF9] bg-[#EEF1FF]/70 ring-2 ring-[#435DF9]/20'
                       : 'border-slate-200 bg-white hover:bg-slate-50'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
-                      <Globe className="w-4 h-4 text-[#435DF9]" />
-                      Public
+                  <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
+                    <Globe className="w-4 h-4 text-[#435DF9]" />
+                    Public
+                  </span>
+                  {visibilityDraft === 'public' && (
+                    <span className="w-5 h-5 rounded-full bg-[#435DF9] text-white flex items-center justify-center shrink-0">
+                      <Check className="w-3 h-3" />
                     </span>
-                    {visibilityDraft === 'public' && (
-                      <span className="w-5 h-5 rounded-full bg-[#435DF9] text-white flex items-center justify-center">
-                        <Check className="w-3 h-3" />
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    Visible to everyone in Flow Workspace. Anyone can search and send a connection request.
-                  </p>
+                  )}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setVisibilityDraft('private')}
-                  className={`p-4 rounded-2xl border text-left transition-all ${
+                  className={`px-4 py-3.5 rounded-2xl border text-left transition-all flex items-center justify-between gap-2 ${
                     visibilityDraft === 'private'
                       ? 'border-[#435DF9] bg-[#EEF1FF]/70 ring-2 ring-[#435DF9]/20'
                       : 'border-slate-200 bg-white hover:bg-slate-50'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
-                      <Lock className="w-4 h-4 text-[#435DF9]" />
-                      Private
+                  <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
+                    <Lock className="w-4 h-4 text-[#435DF9]" />
+                    Private
+                  </span>
+                  {visibilityDraft === 'private' && (
+                    <span className="w-5 h-5 rounded-full bg-[#435DF9] text-white flex items-center justify-center shrink-0">
+                      <Check className="w-3 h-3" />
                     </span>
-                    {visibilityDraft === 'private' && (
-                      <span className="w-5 h-5 rounded-full bg-[#435DF9] text-white flex items-center justify-center">
-                        <Check className="w-3 h-3" />
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    Hidden from search, New Contact, and message history. Only people you choose below can see and chat with you.
-                  </p>
+                  )}
                 </button>
               </div>
             </section>
@@ -331,12 +316,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {visibilityDraft === 'private' && (
               <section className="bg-white rounded-3xl border border-slate-200/80 p-6 space-y-4">
                 <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-bold text-slate-900">Who Can See &amp; Chat With You</h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Only selected people can view your account and message history.
-                    </p>
-                  </div>
+                  <h2 className="text-sm font-bold text-slate-900">Who Can See &amp; Chat With You</h2>
                   <span className="px-3 py-1 rounded-full bg-[#EEF1FF] text-[#435DF9] text-xs font-bold shrink-0 tabular-nums">
                     {allowedDraft.length} selected
                   </span>
@@ -733,22 +713,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             }}
             className="w-full bg-white hover:bg-slate-50 rounded-3xl border border-slate-200/80 px-6 py-4 flex items-center justify-between gap-4 text-left transition-colors"
           >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-[#EEF1FF] text-[#435DF9] flex items-center justify-center shrink-0">
-                {profile.visibility === 'private' ? (
-                  <Lock className="w-4 h-4" />
-                ) : (
-                  <Globe className="w-4 h-4" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-slate-900">Privacy</p>
-                <p className="text-xs text-slate-500 truncate">
-                  {profile.visibility === 'private'
-                    ? `Private · ${(profile.allowedViewerIds || []).length} allowed`
-                    : 'Public · Visible to everyone'}
-                </p>
-              </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-slate-900">Privacy</p>
+              <p className="text-xs text-slate-500 truncate mt-0.5">
+                {profile.visibility === 'private'
+                  ? `Private · ${(profile.allowedViewerIds || []).length} allowed`
+                  : 'Public · Visible to everyone'}
+              </p>
             </div>
             <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           </button>
