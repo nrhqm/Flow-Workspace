@@ -595,9 +595,23 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
             onClick={() => setInfoOpen(true)}
             className="flex items-center gap-3 min-w-0 flex-1 text-left rounded-xl hover:bg-slate-50 p-1 -m-1 transition-colors"
           >
-            <Avatar src={thread.photoUrl} name={thread.name} size="md" />
+            <Avatar
+              src={
+                thread.type === 'direct' && otherMember
+                  ? otherMember.photoUrl
+                  : thread.photoUrl
+              }
+              name={
+                thread.type === 'direct' && otherMember
+                  ? otherMember.name
+                  : thread.name
+              }
+              size="md"
+            />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-slate-900 truncate">{thread.name}</p>
+              <p className="text-sm font-bold text-slate-900 truncate">
+                {thread.type === 'direct' && otherMember ? otherMember.name : thread.name}
+              </p>
               <p className="text-xs text-slate-500 truncate">
                 {thread.type === 'community'
                   ? `${activeCommunityMemberCount} active members · Tap for group info`
@@ -998,7 +1012,9 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
             <div
               role="dialog"
               aria-modal="true"
-              aria-label={`${thread.name} Info`}
+              aria-label={`${
+                thread.type === 'direct' && otherMember ? otherMember.name : thread.name
+              } Info`}
               className="w-full sm:w-[384px] shrink-0 bg-white border-l border-slate-200/80 h-full shadow-2xl flex flex-col overflow-hidden touch-auto overscroll-contain animate-slide-left"
             >
             {/* Fixed Top Bar */}
@@ -1018,8 +1034,23 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
 
             {/* Fixed Identity Header (Never shifts or resizes when Members toggles) */}
             <div className="px-6 py-6 text-center border-b border-slate-100 shrink-0">
-              <Avatar src={thread.photoUrl} name={thread.name} size="xl" className="mx-auto" />
-              <h4 className="text-lg font-bold text-slate-900 mt-3">{thread.name}</h4>
+              <Avatar
+                src={
+                  thread.type === 'direct' && otherMember
+                    ? otherMember.photoUrl
+                    : thread.photoUrl
+                }
+                name={
+                  thread.type === 'direct' && otherMember
+                    ? otherMember.name
+                    : thread.name
+                }
+                size="xl"
+                className="mx-auto"
+              />
+              <h4 className="text-lg font-bold text-slate-900 mt-3">
+                {thread.type === 'direct' && otherMember ? otherMember.name : thread.name}
+              </h4>
               <p
                 data-testid="community-description"
                 className="text-xs text-slate-500 mt-1.5 leading-relaxed max-w-[300px] mx-auto"

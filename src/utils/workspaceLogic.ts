@@ -3,6 +3,7 @@ import type {
   ChatMessage,
   ChatThread,
   ContactRequest,
+  DirectoryMember,
   TaskStatus,
   WorkspaceTask,
 } from '../types/workspace';
@@ -579,5 +580,31 @@ export function removeDivision(
       ? nextDivisions[0]
       : currentSelected;
   return { nextDivisions, nextSelected };
+}
+
+/**
+ * Resolves the display name and avatar for a chat thread from the current user's perspective.
+ * For direct chats, always resolves the *other* participant from the workspace directory
+ * so the recipient never sees their own name/avatar when someone else initiated the thread.
+ */
+export function resolveThreadDisplay(
+  thread: Pick<ChatThread, 'type' | 'name' | 'photoUrl' | 'memberIds'>,
+  currentUid: string,
+  memberMap: ReadonlyMap<string, Pick<DirectoryMember, 'uid' | 'name' | 'photoUrl'>>
+): { name: string; photoUrl: string } {
+  if (thread.type === 'direct') {
+    const otherUid = thread.memberIds.find((id) => id !== currentUid);
+    const peer = otherUid ? memberMap.get(otherUid) : undefined;
+    if (peer) {
+      return {
+        name: peer.name || thread.name,
+        photoUrl: peer.photoUrl ?? thread.photoUrl,
+      };
+    }
+  }
+  return {
+    name: thread.name,
+    photoUrl: thread.photoUrl,
+  };
 }
 

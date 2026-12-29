@@ -284,4 +284,38 @@ describe('Flow Workspace Pure Logic', () => {
     assert.equal(normalizeUrl('data:text/html,<svg onload=alert(1)>'), '');
     assert.equal(normalizeUrl('myflowspace.pages.dev'), 'https://myflowspace.pages.dev/');
   });
+
+  it('resolves direct chat peer name and avatar from recipient perspective', async () => {
+    const { resolveThreadDisplay } = await import('./workspaceLogic.ts');
+    const memberMap = new Map([
+      ['uid_noor', { uid: 'uid_noor', name: 'Noor Haqim', photoUrl: 'https://img/noor.jpg' }],
+      ['uid_aziz', { uid: 'uid_aziz', name: 'M.AZIZ', photoUrl: 'https://img/aziz.jpg' }],
+    ]);
+
+    // When M.AZIZ initiated the DM, thread.name was saved as Noor Haqim
+    const dmThread = {
+      type: 'direct' as const,
+      name: 'Noor Haqim',
+      photoUrl: 'https://img/noor.jpg',
+      memberIds: ['uid_aziz', 'uid_noor'],
+    };
+
+    // Noor Haqim should see M.AZIZ, never their own name/photo
+    assert.deepEqual(resolveThreadDisplay(dmThread, 'uid_noor', memberMap), {
+      name: 'M.AZIZ',
+      photoUrl: 'https://img/aziz.jpg',
+    });
+
+    // Community chats keep their own group name and photo
+    const commThread = {
+      type: 'community' as const,
+      name: 'Tim Kreatif',
+      photoUrl: 'https://img/group.jpg',
+      memberIds: ['uid_aziz', 'uid_noor'],
+    };
+    assert.deepEqual(resolveThreadDisplay(commThread, 'uid_noor', memberMap), {
+      name: 'Tim Kreatif',
+      photoUrl: 'https://img/group.jpg',
+    });
+  });
 });

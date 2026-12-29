@@ -29,7 +29,7 @@ import type {
 } from '../types/workspace';
 import { convertImageFileToWebp } from '../utils/mediaUtils';
 import { validateAndSanitizeUpload } from '../utils/security';
-import { getContactConnectionStatus } from '../utils/workspaceLogic';
+import { getContactConnectionStatus, resolveThreadDisplay } from '../utils/workspaceLogic';
 import { Avatar } from './Avatar';
 import { ChatRoomPanel } from './ChatRoomPanel';
 import { ModalPortal } from './ModalPortal';
@@ -211,8 +211,9 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         const isArch = t.archivedBy.includes(currentUid);
         if (showArchived ? !isArch : isArch) return false;
         if (!q) return true;
+        const display = resolveThreadDisplay(t, currentUid, memberMap);
         return (
-          t.name.toLowerCase().includes(q) || t.lastMessageText.toLowerCase().includes(q)
+          display.name.toLowerCase().includes(q) || t.lastMessageText.toLowerCase().includes(q)
         );
       })
       .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
@@ -475,6 +476,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             visibleThreads.map((thread) => {
               const isSelected = activeThread?.id === thread.id;
               const isMuted = thread.mutedBy.includes(currentUid);
+              const display = resolveThreadDisplay(thread, currentUid, memberMap);
               const timeStr = new Date(thread.lastMessageAt).toLocaleTimeString('en-GB', {
                 hour: '2-digit',
                 minute: '2-digit',
@@ -536,11 +538,11 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                     }}
                     className="flex items-center gap-3 min-w-0 flex-1 text-left"
                   >
-                    <Avatar src={thread.photoUrl} name={thread.name} size="md" />
+                    <Avatar src={display.photoUrl} name={display.name} size="md" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-sm font-bold text-slate-900 truncate flex items-center gap-1.5">
-                          <span className="truncate">{thread.name}</span>
+                          <span className="truncate">{display.name}</span>
                           {isMuted && <BellOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
                         </p>
                         <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
@@ -716,7 +718,9 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
       )}
 
       {/* White Overlay: Long-Press Action Sheet on Chat Row */}
-      {cardMenuThread && (
+      {cardMenuThread && (() => {
+        const cardDisplay = resolveThreadDisplay(cardMenuThread, currentUid, memberMap);
+        return (
         <ModalPortal>
           <div
             className="fixed inset-0 h-[100dvh] z-50 bg-white/75 backdrop-blur-md flex items-end sm:items-center justify-center p-4 touch-none animate-overlay-in"
@@ -725,12 +729,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             <div
               role="dialog"
               aria-modal="true"
-              aria-label={`Chat options for ${cardMenuThread.name}`}
+              aria-label={`Chat options for ${cardDisplay.name}`}
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-xs bg-white border border-slate-200/80 rounded-3xl p-4 shadow-2xl space-y-1.5 touch-auto overscroll-contain animate-sheet-up"
             >
             <div className="px-2 pb-2 border-b border-slate-100 flex items-center justify-between">
-              <p className="text-sm font-bold text-slate-900 truncate">{cardMenuThread.name}</p>
+              <p className="text-sm font-bold text-slate-900 truncate">{cardDisplay.name}</p>
               <button
                 type="button"
                 aria-label="Close chat options"
@@ -781,7 +785,8 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
           </div>
         </div>
         </ModalPortal>
-      )}
+        );
+      })()}
 
       {/* White Overlay: + NEW CHAT ACTION SHEET */}
       {sheetMode !== 'closed' && (
