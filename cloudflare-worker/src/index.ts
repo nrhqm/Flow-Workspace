@@ -274,7 +274,18 @@ export default {
         } else {
           const errText = await fcmRes.text().catch(() => String(fcmRes.status));
           console.error(`FCM send failed for ${uid}: ${fcmRes.status} ${errText}`);
-          errors.push(`fcm_${fcmRes.status}:${uid}`);
+          let detail = errText;
+          try {
+            const parsed = JSON.parse(errText) as {
+              error?: { message?: string; details?: Array<{ errorCode?: string }> };
+            };
+            const code = parsed.error?.details?.[0]?.errorCode || '';
+            const msg = parsed.error?.message || '';
+            detail = [code, msg].filter(Boolean).join(': ') || errText;
+          } catch {
+            // keep raw text
+          }
+          errors.push(`fcm_${fcmRes.status}:${uid}:${detail.slice(0, 180)}`);
         }
       })
     );

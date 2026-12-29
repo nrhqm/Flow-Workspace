@@ -1978,17 +1978,15 @@ function FlowWorkspaceApp() {
         };
 
         try {
-          const batch = writeBatch(db);
-          batch.set(doc(db, 'chats', id), {
+          await setDoc(doc(db, 'chats', id), {
             ...newThread,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          batch.set(doc(db, 'chats', id, 'messages', welcomeId), {
+          await setDoc(doc(db, 'chats', id, 'messages', welcomeId), {
             ...welcomeMessage,
             createdAt: serverTimestamp(),
           });
-          await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `chats/${id}`);
         }
