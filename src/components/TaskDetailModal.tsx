@@ -19,7 +19,7 @@ import {
 import type { DirectoryMember, TaskNote, TaskStatus, WorkspaceTask } from '../types/workspace';
 import { canDeleteTask, getStatusLabel } from '../utils/workspaceLogic';
 import { sanitizeSafeExternalUrl, validateAndSanitizeUpload } from '../utils/security';
-import { convertImageFileToWebp, downloadDocumentBlob } from '../utils/mediaUtils';
+import { convertImageFileToWebp, downloadDocumentBlob, downloadImageInOriginalFormat } from '../utils/mediaUtils';
 import { Avatar } from './Avatar';
 import { ModalPortal } from './ModalPortal';
 
@@ -57,7 +57,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const [proofUrl, setProofUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [proofNotice, setProofNotice] = useState('');
-  const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<{ url: string; name: string } | null>(null);
 
   const memberMap = new Map(directory.map((m) => [m.uid, m]));
   const assignedMembers = task.memberIds
@@ -88,9 +88,24 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
         setProofNotice('Unable to decode this image file. Please select a valid JPG, PNG, or WebP.');
       }
     } else {
-      setProofType('document');
-      setProofName(guard.sanitizedName);
-      setProofUrl('#document-proof');
+      if (file.size > 200 * 1024) {
+        setProofNotice('Document proof must be 200 KB or less.');
+        e.target.value = '';
+        return;
+      }
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => reject(new Error('Failed to read file.'));
+          reader.readAsDataURL(file);
+        });
+        setProofType('document');
+        setProofName(guard.sanitizedName);
+        setProofUrl(dataUrl);
+      } catch {
+        setProofNotice('Unable to read this document file.');
+      }
     }
     e.target.value = '';
   };
@@ -258,16 +273,37 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             <div>
               <h3 className="text-xs font-bold text-slate-500 mb-2">Attachments</h3>
               <div className="space-y-2">
-                {task.attachments.map((att) => (
+                {task.attachments.map((att) => {
+                  const isPhotoPreviewable =
+                    att.type === 'image' && att.url.startsWith('data:image/');
+                  return (
                   <div
                     key={att.id}
                     className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200/80"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isPhotoPreviewable) {
+                          setPreviewPhoto({ url: att.url, name: att.name });
+                        } else if (att.type !== 'link') {
+                          downloadDocumentBlob(att.name, att.url);
+                        }
+                      }}
+                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                    >
                       {att.type === 'excel' ? (
                         <FileSpreadsheet className="w-4 h-4 text-slate-600 shrink-0" />
                       ) : att.type === 'image' ? (
-                        <ImageIcon className="w-4 h-4 text-[#435DF9] shrink-0" />
+                        isPhotoPreviewable ? (
+                          <img
+                            src={att.url}
+                            alt={att.name}
+                            className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <ImageIcon className="w-4 h-4 text-[#435DF9] shrink-0" />
+                        )
                       ) : att.type === 'link' ? (
                         <Link2 className="w-4 h-4 text-[#435DF9] shrink-0" />
                       ) : (
@@ -277,7 +313,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                         <p className="text-xs font-semibold text-slate-900 truncate">{att.name}</p>
                         <p className="text-[11px] text-slate-400 tabular-nums">{att.sizeLabel}</p>
                       </div>
-                    </div>
+                    </button>
                     {att.type === 'link' ? (
                       (() => {
                         const safeHref = sanitizeSafeExternalUrl(att.url);
@@ -295,26 +331,42 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                           <span className="text-[11px] text-slate-400 px-2">Blocked</span>
                         );
                       })()
-                    ) : att.type === 'image' && att.url.startsWith('data:image/') ? (
-                      <button
-                        type="button"
-                        onClick={() => setPreviewPhoto(att.url)}
-                        className="text-xs font-semibold text-[#435DF9] px-2 py-1"
-                      >
-                        View
-                      </button>
+                    ) : isPhotoPreviewable ? (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewPhoto({ url: att.url, name: att.name })}
+                          className="text-xs font-semibold text-[#435DF9] px-2 py-1 rounded-lg hover:bg-white"
+                        >
+                          View
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Download ${att.name}`}
+                          onClick={() =>
+                            void downloadImageInOriginalFormat({
+                              srcUrl: att.url,
+                              fileName: att.name,
+                            })
+                          }
+                          className="p-2 rounded-xl hover:bg-white text-slate-600"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                      </div>
                     ) : (
                       <button
                         type="button"
                         aria-label={`Download ${att.name}`}
                         onClick={() => downloadDocumentBlob(att.name, att.url)}
-                        className="p-2 rounded-xl hover:bg-white text-slate-600"
+                        className="p-2 rounded-xl hover:bg-white text-slate-600 shrink-0"
                       >
                         <Download className="w-4 h-4" />
                       </button>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -347,7 +399,12 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                     {note.proofType === 'photo' && note.proofUrl && (
                       <button
                         type="button"
-                        onClick={() => setPreviewPhoto(note.proofUrl || null)}
+                        onClick={() =>
+                          setPreviewPhoto({
+                            url: note.proofUrl || '',
+                            name: note.proofName || 'work-proof.jpg',
+                          })
+                        }
                         className="block rounded-xl overflow-hidden border border-slate-200 max-w-[200px]"
                       >
                         <img
@@ -445,20 +502,35 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
         </form>
       </div>
 
-      {/* White Frosted Photo Preview — Tap anywhere to exit (no X button) */}
+      {/* White Frosted Photo Preview — Tap background to exit + Download button */}
       {previewPhoto && (
         <ModalPortal>
           <div
             data-testid="photo-preview-overlay"
-            className="fixed inset-0 h-[100dvh] z-[60] bg-white/88 backdrop-blur-md flex items-center justify-center p-5 cursor-pointer touch-none animate-overlay-in"
+            className="fixed inset-0 h-[100dvh] z-[60] bg-white/88 backdrop-blur-md flex flex-col items-center justify-center p-5 gap-4 cursor-pointer touch-none animate-overlay-in"
             onClick={() => setPreviewPhoto(null)}
           >
             <img
-              src={previewPhoto}
-              alt="Work proof preview"
+              src={previewPhoto.url}
+              alt={previewPhoto.name}
               referrerPolicy="no-referrer"
-              className="max-w-full max-h-[85dvh] rounded-3xl object-contain shadow-2xl animate-sheet-up"
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[78dvh] rounded-3xl object-contain shadow-2xl animate-sheet-up cursor-default"
             />
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void downloadImageInOriginalFormat({
+                  srcUrl: previewPhoto.url,
+                  fileName: previewPhoto.name,
+                });
+              }}
+              className="min-h-[42px] px-5 py-2 rounded-full bg-[#435DF9] hover:bg-[#3249D6] text-white text-xs font-bold shadow-lg inline-flex items-center gap-2"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download Photo</span>
+            </button>
           </div>
         </ModalPortal>
       )}

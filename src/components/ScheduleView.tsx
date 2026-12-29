@@ -340,6 +340,24 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         e.target.value = '';
         return;
       }
+    } else {
+      if (file.size > 500 * 1024) {
+        setAttachmentNotice('File size exceeds 500 KB limit for task attachments.');
+        e.target.value = '';
+        return;
+      }
+      try {
+        url = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => reject(new Error('Failed to read file.'));
+          reader.readAsDataURL(file);
+        });
+      } catch {
+        setAttachmentNotice('Unable to read file attachment.');
+        e.target.value = '';
+        return;
+      }
     }
 
     setDraft((prev) => ({
