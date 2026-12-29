@@ -2277,6 +2277,7 @@ function FlowWorkspaceApp() {
         onGoogleLogin={handleGoogleLogin}
         onEmailLogin={handleEmailLogin}
         onForgotPassword={handleForgotPassword}
+        onSignOutToLogin={handleLogout}
         onCompleteOnboarding={handleCompleteOnboarding}
       />
     );

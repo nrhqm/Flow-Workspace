@@ -318,6 +318,17 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
               <span>{submitting ? 'Saving...' : 'Continue to Schedule'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
+
+            {onSignOutToLogin && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void onSignOutToLogin()}
+                className="w-full mt-2.5 py-2.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors disabled:opacity-60"
+              >
+                Back to Log in
+              </button>
+            )}
           </form>
         </div>
       </div>
