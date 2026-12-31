@@ -110,6 +110,12 @@ import {
   type ForegroundBannerPayload,
   type NotificationTapPayload,
 } from './services/notifications';
+import {
+  checkForAppUpdate,
+  triggerNativeApkUpdate,
+  type ApkUpdateProgressDetail,
+  type RemoteVersionInfo,
+} from './services/appUpdater';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthOnboarding } from './components/AuthOnboarding';
 import { NavigationChrome } from './components/NavigationChrome';
@@ -185,6 +191,9 @@ function FlowWorkspaceApp() {
   const [pendingOpenChatId, setPendingOpenChatId] = useState<string | null>(null);
   const [pendingOpenNewSchedule, setPendingOpenNewSchedule] = useState(false);
   const [foregroundBanner, setForegroundBanner] = useState<ForegroundBannerPayload | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<RemoteVersionInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<ApkUpdateProgressDetail | null>(null);
   const inFlightOpsRef = useRef<Set<string>>(new Set());
 
   const directoryMapRef = useRef<Map<string, DirectoryMember>>(new Map());
@@ -219,6 +228,36 @@ function FlowWorkspaceApp() {
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
   }, [activeChatId]);
+
+  // Check for newer app version on startup & every 5 minutes (zero Firestore reads)
+  useEffect(() => {
+    let active = true;
+    const runCheck = async () => {
+      const info = await checkForAppUpdate();
+      if (active && info) {
+        setAvailableUpdate(info);
+        setUpdateDismissed(false);
+      }
+    };
+    void runCheck();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void runCheck();
+      }
+    }, 5 * 60_000);
+
+    const onApkProgress = (ev: Event) => {
+      const detail = (ev as CustomEvent<ApkUpdateProgressDetail>).detail;
+      if (detail) setUpdateProgress(detail);
+    };
+    window.addEventListener('flow:apk-update-progress', onApkProgress);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('flow:apk-update-progress', onApkProgress);
+    };
+  }, []);
 
   const showForegroundBanner = useCallback((payload: ForegroundBannerPayload) => {
     setForegroundBanner(payload);
@@ -2755,6 +2794,97 @@ function FlowWorkspaceApp() {
           onDeleteTask={handleDeleteTask}
           onAddNote={handleAddTaskNote}
         />
+      )}
+
+      {availableUpdate && !updateDismissed && (
+        <ModalPortal>
+          <div className="fixed inset-0 h-[100dvh] z-[75] bg-slate-900/40 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 animate-overlay-in">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="App Update Available"
+              className="w-full max-w-sm bg-white border border-slate-200/80 rounded-3xl p-6 shadow-2xl space-y-4 animate-sheet-up"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="inline-block px-2.5 py-1 rounded-full bg-[#EEF1FF] text-[#435DF9] text-[11px] font-bold">
+                    Update Tersedia · v{availableUpdate.version}
+                  </span>
+                  <h4 className="text-base font-bold text-slate-900 mt-2">
+                    Perbarui Flow Workspace
+                  </h4>
+                </div>
+                {updateProgress?.status !== 'downloading' && (
+                  <button
+                    type="button"
+                    aria-label="Tutup pengingat update"
+                    onClick={() => setUpdateDismissed(true)}
+                    className="w-8 h-8 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-400"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {availableUpdate.notes ||
+                  'Versi terbaru sudah siap dengan perbaikan dan peningkatan performa.'}
+              </p>
+
+              {updateProgress && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                    <span>{updateProgress.message || 'Memproses pembaruan...'}</span>
+                    {updateProgress.status === 'downloading' && (
+                      <span className="tabular-nums">{updateProgress.progress}%</span>
+                    )}
+                  </div>
+                  {updateProgress.status === 'downloading' && (
+                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className="h-full bg-[#435DF9] rounded-full transition-all duration-200"
+                        style={{ width: `${Math.max(5, updateProgress.progress)}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
+                {updateProgress?.status !== 'downloading' && (
+                  <button
+                    type="button"
+                    onClick={() => setUpdateDismissed(true)}
+                    className="flex-1 min-h-[46px] rounded-2xl border border-slate-200 text-xs font-bold text-slate-600"
+                  >
+                    Nanti
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={updateProgress?.status === 'downloading'}
+                  onClick={() => {
+                    if (isNativeAndroid()) {
+                      const started = triggerNativeApkUpdate(availableUpdate.apkUrl);
+                      if (!started) {
+                        window.open(availableUpdate.apkUrl, '_blank', 'noopener,noreferrer');
+                      }
+                    } else {
+                      window.location.reload();
+                    }
+                  }}
+                  className="flex-1 min-h-[46px] rounded-2xl bg-[#435DF9] hover:bg-[#3249D6] text-white text-xs font-bold disabled:opacity-60 transition-colors"
+                >
+                  {updateProgress?.status === 'downloading'
+                    ? `Mengunduh ${updateProgress.progress}%`
+                    : isNativeAndroid()
+                      ? 'Perbarui & Instal'
+                      : 'Muat Ulang Versi Baru'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
       )}
 
       {foregroundBanner && (

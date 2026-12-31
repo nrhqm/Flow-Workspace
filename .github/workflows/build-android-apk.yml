@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify-and-build-apk:
@@ -121,3 +121,12 @@ jobs:
           path: dist-apk/FlowWorkspace.apk
           if-no-files-found: error
           retention-days: 90
+
+      - name: Publish latest APK to GitHub Release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Flow Workspace Latest APK
+          make_latest: true
+          files: dist-apk/FlowWorkspace.apk

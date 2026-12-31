@@ -882,15 +882,21 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.Person;
 import androidx.core.app.RemoteInput;
+import androidx.core.content.FileProvider;
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class FlowNativeBridge {
     private final Context appContext;
@@ -1136,6 +1142,102 @@ public class FlowNativeBridge {
             return false;
         }
     }
+
+    @JavascriptInterface
+    public boolean downloadAndInstallApk(String apkUrl) {
+        if (apkUrl == null || !apkUrl.startsWith("https://")) {
+            return false;
+        }
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                MainActivity.dispatchUpdateProgress("downloading", 0, "Starting download...");
+                String currentUrl = apkUrl;
+                for (int hops = 0; hops < 6; hops++) {
+                    URL url = new URL(currentUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    int status = conn.getResponseCode();
+                    if (status == HttpURLConnection.HTTP_MOVED_TEMP
+                        || status == HttpURLConnection.HTTP_MOVED_PERM
+                        || status == HttpURLConnection.HTTP_SEE_OTHER
+                        || status == 307
+                        || status == 308) {
+                        String nextLoc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (nextLoc == null || nextLoc.isEmpty()) break;
+                        currentUrl = nextLoc;
+                        continue;
+                    }
+                    break;
+                }
+                if (conn == null || conn.getResponseCode() >= 400) {
+                    MainActivity.dispatchUpdateProgress("error", 0, "Failed to download update.");
+                    return;
+                }
+
+                long total = conn.getContentLengthLong();
+                File cacheRoot = appContext.getExternalCacheDir() != null
+                    ? appContext.getExternalCacheDir()
+                    : appContext.getCacheDir();
+                File outFile = new File(cacheRoot, "FlowWorkspace-update.apk");
+                if (outFile.exists()) outFile.delete();
+
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     FileOutputStream out = new FileOutputStream(outFile)) {
+                    byte[] buf = new byte[16384];
+                    long downloaded = 0;
+                    int lastPct = -1;
+                    int len;
+                    while ((len = in.read(buf)) != -1) {
+                        out.write(buf, 0, len);
+                        downloaded += len;
+                        int pct = total > 0 ? (int) Math.min(99, (downloaded * 100L) / total) : 50;
+                        if (pct != lastPct && (pct % 5 == 0 || pct == 99)) {
+                            lastPct = pct;
+                            MainActivity.dispatchUpdateProgress("downloading", pct, "Downloading update...");
+                        }
+                    }
+                    out.flush();
+                }
+
+                MainActivity.dispatchUpdateProgress("installing", 100, "Opening Android installer...");
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && !appContext.getPackageManager().canRequestPackageInstalls()) {
+                    MainActivity.dispatchUpdateProgress(
+                        "permission",
+                        100,
+                        "Allow 'Install unknown apps' for Flow Workspace, then tap Update again."
+                    );
+                    Intent permIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + appContext.getPackageName())
+                    );
+                    permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    appContext.startActivity(permIntent);
+                    return;
+                }
+
+                Uri apkUri = FileProvider.getUriForFile(
+                    appContext,
+                    appContext.getPackageName() + ".fileprovider",
+                    outFile
+                );
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                appContext.startActivity(installIntent);
+            } catch (Exception e) {
+                MainActivity.dispatchUpdateProgress("error", 0, "Download failed. Check your connection.");
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+        return true;
+    }
 }
 `
 );
@@ -1240,6 +1342,24 @@ public class MainActivity extends BridgeActivity {
             "window.dispatchEvent(new CustomEvent('flow:native-sync'));",
             null
         ));
+    }
+
+    public static void dispatchUpdateProgress(String status, int progress, String message) {
+        MainActivity act = activeInstance.get();
+        if (act == null || act.bridge == null || act.bridge.getWebView() == null) {
+            return;
+        }
+        try {
+            JSONObject detail = new JSONObject();
+            detail.put("status", status);
+            detail.put("progress", progress);
+            detail.put("message", message != null ? message : "");
+            final String js = "window.dispatchEvent(new CustomEvent('flow:apk-update-progress', { detail: "
+                + detail.toString() + " }));";
+            final WebView wv = act.bridge.getWebView();
+            wv.post(() -> wv.evaluateJavascript(js, null));
+        } catch (Exception ignored) {
+        }
     }
 
     private static String buildCleanChromeUserAgent(String rawUa) {
@@ -1654,6 +1774,7 @@ if (fs.existsSync(manifestPath)) {
     '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
     '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
     '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+    '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
   ];
 
   for (const perm of requiredPermissions) {
