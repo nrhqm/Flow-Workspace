@@ -16,6 +16,7 @@ import {
   Mic,
   MoreVertical,
   Paperclip,
+  Pencil,
   Phone,
   Plus,
   Search,
@@ -34,9 +35,11 @@ import type {
   PersonalContact,
 } from '../types/workspace';
 import {
+  canEditChatMessage,
   canManageCommunity,
   formatDurationSeconds,
   formatFileSize,
+  formatLastSeenLabel,
   generateDeterministicWaveform,
   normalizeUrl,
 } from '../utils/workspaceLogic';
@@ -63,6 +66,11 @@ interface ChatRoomPanelProps {
     kind: MessageKind;
     attachment?: ChatAttachment;
   }) => Promise<void>;
+  onEditMessage?: (
+    chatId: string,
+    messageId: string,
+    nextText: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   onCommunityMemberAction: (
     chatId: string,
     targetUid: string,
@@ -70,6 +78,10 @@ interface ChatRoomPanelProps {
   ) => Promise<{ ok: boolean; error?: string }>;
   onLeaveCommunity: (chatId: string) => Promise<{ ok: boolean; error?: string }>;
   onAddCommunityMember: (chatId: string, targetUid: string) => Promise<{ ok: boolean; error?: string }>;
+  onUpdateCommunityDescription?: (
+    chatId: string,
+    description: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   registerRoomBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
@@ -128,9 +140,11 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
   contacts,
   onBackMobile,
   onSendMessage,
+  onEditMessage,
   onCommunityMemberAction,
   onLeaveCommunity,
   onAddCommunityMember,
+  onUpdateCommunityDescription,
   registerRoomBackHandler,
 }) => {
   const [text, setText] = useState('');
@@ -162,6 +176,18 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
   const [memberActionTarget, setMemberActionTarget] = useState<DirectoryMember | null>(null);
   const [adminFeedback, setAdminFeedback] = useState('');
   const memberLongPressRef = useRef<number | null>(null);
+
+  // Message long-press edit (1-minute window)
+  const [messageMenuTarget, setMessageMenuTarget] = useState<ChatMessage | null>(null);
+  const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
+  const [editingMessageText, setEditingMessageText] = useState('');
+  const [editMessageError, setEditMessageError] = useState('');
+  const msgLongPressRef = useRef<number | null>(null);
+
+  // Editable Community Description (Admins only)
+  const [editingDesc, setEditingDesc] = useState(false);
+  const [descDraft, setDescDraft] = useState(thread.description || '');
+  const [descSaving, setDescSaving] = useState(false);
 
   // Fullscreen image viewer inside chat (White overlay, tap anywhere to exit, NO X button)
   const [lightboxImage, setLightboxImage] = useState<ChatAttachment | null>(null);
@@ -200,6 +226,14 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
   useEffect(() => {
     if (!registerRoomBackHandler) return;
     registerRoomBackHandler(() => {
+      if (editingMessage) {
+        setEditingMessage(null);
+        return true;
+      }
+      if (messageMenuTarget) {
+        setMessageMenuTarget(null);
+        return true;
+      }
       if (lightboxImage) {
         setLightboxImage(null);
         return true;
@@ -634,7 +668,7 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
               <p className="text-xs text-slate-500 truncate">
                 {thread.type === 'community'
                   ? `${activeCommunityMemberCount} active members · Tap for group info`
-                  : otherMember?.lastSeen || 'Online'}
+                  : formatLastSeenLabel(otherMember || undefined)}
               </p>
             </div>
           </button>
@@ -662,6 +696,38 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
           return (
             <div key={msg.id} className={`flex ${isOwn ? 'justify-end' : 'justify-start'}`}>
               <div
+                onMouseDown={() => {
+                  if (!isOwn || msg.kind !== 'text') return;
+                  msgLongPressRef.current = window.setTimeout(() => {
+                    setEditMessageError('');
+                    setMessageMenuTarget(msg);
+                  }, 450);
+                }}
+                onMouseUp={() => {
+                  if (msgLongPressRef.current) window.clearTimeout(msgLongPressRef.current);
+                }}
+                onMouseLeave={() => {
+                  if (msgLongPressRef.current) window.clearTimeout(msgLongPressRef.current);
+                }}
+                onTouchStart={() => {
+                  if (!isOwn || msg.kind !== 'text') return;
+                  msgLongPressRef.current = window.setTimeout(() => {
+                    setEditMessageError('');
+                    setMessageMenuTarget(msg);
+                  }, 450);
+                }}
+                onTouchEnd={() => {
+                  if (msgLongPressRef.current) window.clearTimeout(msgLongPressRef.current);
+                }}
+                onTouchMove={() => {
+                  if (msgLongPressRef.current) window.clearTimeout(msgLongPressRef.current);
+                }}
+                onContextMenu={(e) => {
+                  if (!isOwn || msg.kind !== 'text') return;
+                  e.preventDefault();
+                  setEditMessageError('');
+                  setMessageMenuTarget(msg);
+                }}
                 className={`max-w-[85%] sm:max-w-[72%] rounded-2xl px-3.5 py-2.5 shadow-xs ${
                   isOwn
                     ? 'bg-[#435DF9] text-white rounded-br-md'
@@ -809,6 +875,7 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
                     isOwn ? 'text-indigo-100' : 'text-slate-400'
                   }`}
                 >
+                  {msg.editedAt && <span className="opacity-85">edited</span>}
                   <span>{timeStr}</span>
                   {isOwn && renderReceipt(msg.status)}
                 </div>
@@ -918,12 +985,22 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
                 <Paperclip className="w-5 h-5" />
               </button>
 
-              <input
-                type="text"
+              <textarea
+                rows={1}
+                inputMode="text"
+                enterKeyHint="send"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    if (text.trim()) {
+                      void handleSendText(e as unknown as React.FormEvent);
+                    }
+                  }
+                }}
                 placeholder="Type a message..."
-                className="flex-1 min-w-0 w-0 h-11 px-4 rounded-2xl bg-slate-100/90 border border-transparent focus:bg-white focus:border-[#435DF9] text-sm text-slate-900"
+                className="flex-1 min-w-0 w-0 min-h-[44px] max-h-28 py-2.5 px-4 rounded-2xl bg-slate-100/90 border border-transparent focus:bg-white focus:border-[#435DF9] text-sm text-slate-900 resize-none leading-5"
               />
 
               {text.trim() ? (
@@ -1070,14 +1147,76 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
               <h4 className="text-lg font-bold text-slate-900 mt-3">
                 {thread.type === 'direct' && otherMember ? otherMember.name : thread.name}
               </h4>
-              <p
-                data-testid="community-description"
-                className="text-xs text-slate-500 mt-1.5 leading-relaxed max-w-[300px] mx-auto"
-              >
-                {thread.type === 'community'
-                  ? thread.description || 'Flow Workspace collaboration group'
-                  : otherMember?.lastSeen || 'Online'}
-              </p>
+              {thread.type === 'community' ? (
+                editingDesc ? (
+                  <div className="mt-2.5 max-w-[300px] mx-auto space-y-2">
+                    <textarea
+                      rows={3}
+                      value={descDraft}
+                      onChange={(e) => setDescDraft(e.target.value)}
+                      placeholder="Describe this community..."
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 resize-none text-left"
+                    />
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        disabled={descSaving}
+                        onClick={() => setEditingDesc(false)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={descSaving}
+                        onClick={async () => {
+                          if (!onUpdateCommunityDescription) return;
+                          setDescSaving(true);
+                          const res = await onUpdateCommunityDescription(thread.id, descDraft);
+                          setDescSaving(false);
+                          if (res.ok) {
+                            setEditingDesc(false);
+                            setAdminFeedback('Community description updated.');
+                            setTimeout(() => setAdminFeedback(''), 3000);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#435DF9] text-white text-[11px] font-semibold disabled:opacity-60"
+                      >
+                        {descSaving ? 'Saving...' : 'Save'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-1.5 flex flex-col items-center gap-1">
+                    <p
+                      data-testid="community-description"
+                      className="text-xs text-slate-500 leading-relaxed max-w-[300px] mx-auto"
+                    >
+                      {thread.description || 'Flow Workspace collaboration group'}
+                    </p>
+                    {isCurrentUserAdmin && onUpdateCommunityDescription && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDescDraft(thread.description || '');
+                          setEditingDesc(true);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#435DF9] hover:underline"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Edit description</span>
+                      </button>
+                    )}
+                  </div>
+                )
+              ) : (
+                <p
+                  data-testid="community-description"
+                  className="text-xs text-slate-500 mt-1.5 leading-relaxed max-w-[300px] mx-auto"
+                >
+                  {formatLastSeenLabel(otherMember || undefined)}
+                </p>
+              )}
             </div>
 
             {/* Independently Scrolling Lower Body */}
@@ -1410,6 +1549,118 @@ export const ChatRoomPanel: React.FC<ChatRoomPanelProps> = ({
               <Download className="w-3.5 h-3.5 text-[#435DF9]" />
               <span>Download Original</span>
             </button>
+          </div>
+        </ModalPortal>
+      )}
+      {/* Message Long-Press Action Sheet (Edit within 1 minute) */}
+      {messageMenuTarget && (
+        <ModalPortal>
+          <div
+            className="fixed inset-0 h-[100dvh] z-[65] bg-white/75 backdrop-blur-md flex items-end sm:items-center justify-center p-4 touch-none animate-overlay-in"
+            onClick={() => setMessageMenuTarget(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Message options"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xs bg-white border border-slate-200/80 rounded-3xl p-4 shadow-2xl space-y-2 touch-auto overscroll-contain animate-sheet-up"
+            >
+              <div className="px-2 pb-2 border-b border-slate-100 flex items-center justify-between">
+                <p className="text-xs font-bold text-slate-900 truncate">Message Options</p>
+                <button
+                  type="button"
+                  aria-label="Close message options"
+                  onClick={() => setMessageMenuTarget(null)}
+                  className="w-8 h-8 rounded-xl hover:bg-slate-100 flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {canEditChatMessage(messageMenuTarget, currentUid) && onEditMessage ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingMessage(messageMenuTarget);
+                    setEditingMessageText(messageMenuTarget.text);
+                    setEditMessageError('');
+                    setMessageMenuTarget(null);
+                  }}
+                  className="w-full min-h-[46px] px-3.5 rounded-xl hover:bg-slate-100 text-slate-800 text-sm font-semibold flex items-center gap-3"
+                >
+                  <Pencil className="w-4 h-4 text-[#435DF9]" />
+                  <span>Edit Message</span>
+                </button>
+              ) : (
+                <p className="px-2 py-2 text-xs text-slate-500 leading-relaxed">
+                  Messages can only be edited within 1 minute after sending.
+                </p>
+              )}
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* Edit Message Modal */}
+      {editingMessage && (
+        <ModalPortal>
+          <div
+            className="fixed inset-0 h-[100dvh] z-[68] bg-white/75 backdrop-blur-md flex items-end sm:items-center justify-center p-4 touch-none animate-overlay-in"
+            onClick={() => setEditingMessage(null)}
+          >
+            <form
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!onEditMessage) return;
+                const res = await onEditMessage(thread.id, editingMessage.id, editingMessageText);
+                if (!res.ok) {
+                  setEditMessageError(res.error || 'Could not edit message.');
+                  return;
+                }
+                setEditingMessage(null);
+              }}
+              className="w-full max-w-sm bg-white border border-slate-200/80 rounded-3xl p-5 shadow-2xl space-y-3.5 touch-auto overscroll-contain animate-sheet-up"
+            >
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-bold text-slate-900">Edit Message</h4>
+                <button
+                  type="button"
+                  aria-label="Cancel edit"
+                  onClick={() => setEditingMessage(null)}
+                  className="w-8 h-8 rounded-xl hover:bg-slate-100 flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {editMessageError && (
+                <p className="text-xs font-medium text-slate-700 bg-slate-100 px-3 py-2 rounded-xl">
+                  {editMessageError}
+                </p>
+              )}
+              <textarea
+                rows={3}
+                value={editingMessageText}
+                onChange={(e) => setEditingMessageText(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 resize-none focus:bg-white focus:border-[#435DF9]"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingMessage(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!editingMessageText.trim()}
+                  className="px-4 py-2 rounded-xl bg-[#435DF9] text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  Save
+                </button>
+              </div>
+            </form>
           </div>
         </ModalPortal>
       )}

@@ -638,3 +638,90 @@ export function isThreadVisibleToUser(
   return canViewDirectoryMember(peer, viewerUid);
 }
 
+const PRESENCE_STALE_MS = 3 * 60 * 1000;
+
+export function isMemberOnline(
+  member: Pick<DirectoryMember, 'online' | 'updatedAt'> | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!member || !member.online) return false;
+  if (!member.updatedAt) return true;
+  const updatedMs = new Date(member.updatedAt).getTime();
+  if (Number.isNaN(updatedMs)) return true;
+  return nowMs - updatedMs <= PRESENCE_STALE_MS;
+}
+
+export function formatLastSeenLabel(
+  member: Pick<DirectoryMember, 'online' | 'updatedAt' | 'lastSeen'> | undefined,
+  now: Date = new Date()
+): string {
+  if (!member) return 'Offline';
+  if (isMemberOnline(member, now.getTime())) return 'Online';
+
+  // Prefer ISO timestamp stored in lastSeen or updatedAt
+  const raw = member.lastSeen && !Number.isNaN(Date.parse(member.lastSeen))
+    ? member.lastSeen
+    : member.updatedAt;
+  const parsedMs = raw ? Date.parse(raw) : Number.NaN;
+  if (Number.isNaN(parsedMs)) {
+    return member.lastSeen && member.lastSeen !== 'Online' ? member.lastSeen : 'Offline';
+  }
+
+  const seenDate = new Date(parsedMs);
+  const timeStr = seenDate.toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfSeen = new Date(
+    seenDate.getFullYear(),
+    seenDate.getMonth(),
+    seenDate.getDate()
+  ).getTime();
+  const dayDiff = Math.round((startOfToday - startOfSeen) / 86_400_000);
+
+  if (dayDiff <= 0) {
+    return `Last seen today at ${timeStr}`;
+  }
+  if (dayDiff === 1) {
+    return `Last seen yesterday at ${timeStr}`;
+  }
+  if (seenDate.getFullYear() === now.getFullYear()) {
+    const dateStr = seenDate.toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+    });
+    return `Last seen ${dateStr} at ${timeStr}`;
+  }
+  const fullDateStr = seenDate.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  return `Last seen ${fullDateStr}`;
+}
+
+export function getUnreadCountForUser(
+  thread: Pick<ChatThread, 'unreadCount' | 'lastMessageSenderId'>,
+  currentUid: string
+): number {
+  if (!thread || !thread.unreadCount || thread.unreadCount <= 0) return 0;
+  if (thread.lastMessageSenderId && thread.lastMessageSenderId === currentUid) return 0;
+  return thread.unreadCount;
+}
+
+export const MESSAGE_EDIT_WINDOW_MS = 60_000;
+
+export function canEditChatMessage(
+  msg: Pick<ChatMessage, 'senderId' | 'kind' | 'createdAt'>,
+  currentUid: string,
+  nowMs: number = Date.now()
+): boolean {
+  if (msg.senderId !== currentUid || msg.kind !== 'text') return false;
+  const createdMs = Date.parse(msg.createdAt);
+  if (Number.isNaN(createdMs)) return false;
+  const elapsed = nowMs - createdMs;
+  return elapsed >= -5_000 && elapsed <= MESSAGE_EDIT_WINDOW_MS;
+}
+

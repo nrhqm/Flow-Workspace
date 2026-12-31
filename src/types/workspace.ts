@@ -114,6 +114,7 @@ export interface ChatMessage {
   status: MessageReceiptStatus;
   readBy: string[];
   attachment?: ChatAttachment;
+  editedAt?: string;
   createdAt: string;
   expiresAt: string;
 }

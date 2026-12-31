@@ -366,4 +366,80 @@ describe('Flow Workspace Pure Logic', () => {
       true
     );
   });
+
+  it('formats dynamic last seen (today, yesterday, date), detects stale online, filters unread, and enforces 1-minute message edit window', async () => {
+    const {
+      formatLastSeenLabel,
+      isMemberOnline,
+      getUnreadCountForUser,
+      canEditChatMessage,
+    } = await import('./workspaceLogic.ts');
+
+    const now = new Date('2026-12-31T10:00:00.000Z');
+    // Online within 3 minutes -> Online
+    assert.equal(
+      isMemberOnline({ online: true, updatedAt: '2026-12-31T09:58:30.000Z' }, now.getTime()),
+      true
+    );
+    // Stale online (> 3 minutes without heartbeat) -> offline
+    assert.equal(
+      isMemberOnline({ online: true, updatedAt: '2026-12-31T09:50:00.000Z' }, now.getTime()),
+      false
+    );
+
+    const todayLabel = formatLastSeenLabel(
+      { online: false, lastSeen: '2026-12-31T08:15:00.000Z', updatedAt: '2026-12-31T08:15:00.000Z' },
+      now
+    );
+    assert.match(todayLabel, /^Last seen today at /);
+
+    const yesterdayLabel = formatLastSeenLabel(
+      { online: false, lastSeen: '2026-12-30T14:20:00.000Z', updatedAt: '2026-12-30T14:20:00.000Z' },
+      now
+    );
+    assert.match(yesterdayLabel, /^Last seen yesterday at /);
+
+    const olderLabel = formatLastSeenLabel(
+      { online: false, lastSeen: '2026-12-25T11:00:00.000Z', updatedAt: '2026-12-25T11:00:00.000Z' },
+      now
+    );
+    assert.match(olderLabel, /^Last seen 25 Dec at /);
+
+    // Unread count is 0 for the sender of the last message
+    assert.equal(
+      getUnreadCountForUser({ unreadCount: 3, lastMessageSenderId: 'uid_me' }, 'uid_me'),
+      0
+    );
+    assert.equal(
+      getUnreadCountForUser({ unreadCount: 3, lastMessageSenderId: 'uid_peer' }, 'uid_me'),
+      3
+    );
+
+    // 1-minute message edit window
+    const msgNow = Date.now();
+    assert.equal(
+      canEditChatMessage(
+        { senderId: 'uid_me', kind: 'text', createdAt: new Date(msgNow - 30_000).toISOString() },
+        'uid_me',
+        msgNow
+      ),
+      true
+    );
+    assert.equal(
+      canEditChatMessage(
+        { senderId: 'uid_me', kind: 'text', createdAt: new Date(msgNow - 65_000).toISOString() },
+        'uid_me',
+        msgNow
+      ),
+      false
+    );
+    assert.equal(
+      canEditChatMessage(
+        { senderId: 'uid_peer', kind: 'text', createdAt: new Date(msgNow - 10_000).toISOString() },
+        'uid_me',
+        msgNow
+      ),
+      false
+    );
+  });
 });

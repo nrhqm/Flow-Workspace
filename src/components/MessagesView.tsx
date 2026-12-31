@@ -29,7 +29,7 @@ import type {
 } from '../types/workspace';
 import { convertImageFileToWebp } from '../utils/mediaUtils';
 import { validateAndSanitizeUpload } from '../utils/security';
-import { getContactConnectionStatus, resolveThreadDisplay } from '../utils/workspaceLogic';
+import { getContactConnectionStatus, getUnreadCountForUser, resolveThreadDisplay } from '../utils/workspaceLogic';
 import { Avatar } from './Avatar';
 import { ChatRoomPanel } from './ChatRoomPanel';
 import { ModalPortal } from './ModalPortal';
@@ -59,6 +59,11 @@ interface MessagesViewProps {
     kind: MessageKind;
     attachment?: ChatAttachment;
   }) => Promise<void>;
+  onEditMessage?: (
+    chatId: string,
+    messageId: string,
+    nextText: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   onToggleArchiveChat: (chatId: string) => Promise<void>;
   onToggleMuteChat: (chatId: string) => Promise<void>;
   onDeleteChat: (chatId: string) => Promise<void>;
@@ -69,6 +74,10 @@ interface MessagesViewProps {
   ) => Promise<{ ok: boolean; error?: string }>;
   onLeaveCommunity: (chatId: string) => Promise<{ ok: boolean; error?: string }>;
   onAddCommunityMember: (chatId: string, targetUid: string) => Promise<{ ok: boolean; error?: string }>;
+  onUpdateCommunityDescription?: (
+    chatId: string,
+    description: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   onMarkChatRead: (chatId: string) => void;
   onActiveChatChange?: (chatId: string | null) => void;
   externalSelectChatId?: string | null;
@@ -91,12 +100,14 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   onRespondContactRequest,
   onCreateCommunity,
   onSendMessage,
+  onEditMessage,
   onToggleArchiveChat,
   onToggleMuteChat,
   onDeleteChat,
   onCommunityMemberAction,
   onLeaveCommunity,
   onAddCommunityMember,
+  onUpdateCommunityDescription,
   onMarkChatRead,
   onActiveChatChange,
   externalSelectChatId,
@@ -230,12 +241,15 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   );
 
   useEffect(() => {
-    if (!onActiveChatChange) return;
     const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
-    const openId = (mobileShowRoom || isDesktop) && activeThread ? activeThread.id : null;
-    onActiveChatChange(openId);
+    const isRoomOpen = Boolean((mobileShowRoom || isDesktop) && activeThread);
+    if (isRoomOpen && activeThread && getUnreadCountForUser(activeThread, currentUid) > 0) {
+      onMarkChatRead(activeThread.id);
+    }
+    if (!onActiveChatChange) return;
+    onActiveChatChange(isRoomOpen && activeThread ? activeThread.id : null);
     return () => onActiveChatChange(null);
-  }, [mobileShowRoom, activeThread?.id, onActiveChatChange]);
+  }, [mobileShowRoom, activeThread, currentUid, onMarkChatRead, onActiveChatChange]);
 
   useEffect(() => {
     if (!externalSelectChatId) return;
@@ -476,6 +490,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             visibleThreads.map((thread) => {
               const isSelected = activeThread?.id === thread.id;
               const isMuted = thread.mutedBy.includes(currentUid);
+              const unreadForMe = getUnreadCountForUser(thread, currentUid);
               const display = resolveThreadDisplay(thread, currentUid, memberMap);
               const timeStr = new Date(thread.lastMessageAt).toLocaleTimeString('en-GB', {
                 hour: '2-digit',
@@ -554,9 +569,9 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                           {renderPreviewReceipt(thread)}
                           <span className="truncate">{thread.lastMessageText}</span>
                         </p>
-                        {thread.unreadCount > 0 && (
+                        {unreadForMe > 0 && (
                           <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#435DF9] text-white text-[10px] font-bold flex items-center justify-center tabular-nums shrink-0">
-                            {thread.unreadCount}
+                            {unreadForMe}
                           </span>
                         )}
                       </div>
@@ -611,9 +626,11 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             contacts={contacts}
             onBackMobile={() => setMobileShowRoom(false)}
             onSendMessage={onSendMessage}
+            onEditMessage={onEditMessage}
             onCommunityMemberAction={onCommunityMemberAction}
             onLeaveCommunity={onLeaveCommunity}
             onAddCommunityMember={onAddCommunityMember}
+            onUpdateCommunityDescription={onUpdateCommunityDescription}
             registerRoomBackHandler={(fn) => {
               roomBackHandlerRef.current = fn;
             }}

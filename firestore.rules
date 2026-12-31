@@ -186,7 +186,7 @@ service cloud.firestore {
           'id', 'chatId', 'senderId', 'senderName', 'text', 'kind', 'status', 'readBy', 'createdAt', 'expiresAt'
         ])
         && data.keys().hasOnly([
-          'id', 'chatId', 'senderId', 'senderName', 'text', 'kind', 'status', 'readBy', 'attachment', 'createdAt', 'expiresAt'
+          'id', 'chatId', 'senderId', 'senderName', 'text', 'kind', 'status', 'readBy', 'attachment', 'editedAt', 'createdAt', 'expiresAt'
         ])
         && isValidId(data.id)
         && isValidId(data.chatId)
@@ -197,6 +197,7 @@ service cloud.firestore {
         && data.status in ['sent', 'delivered', 'read']
         && isValidStringList(data.readBy, 1, 50)
         && (!('attachment' in data) || data.attachment is map)
+        && (!('editedAt' in data) || isValidString(data.editedAt, 10, 40))
         && data.createdAt is timestamp
         && isValidString(data.expiresAt, 10, 40);
     }
@@ -422,8 +423,16 @@ service cloud.firestore {
           && incoming().chatId == existing().chatId
           && incoming().senderId == existing().senderId
           && incoming().createdAt == existing().createdAt
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'readBy'])
-          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds;
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'readBy'])
+            || (
+              existing().senderId == request.auth.uid
+              && existing().kind == 'text'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'editedAt'])
+              && request.time <= existing().createdAt + duration.value(65, 's')
+            )
+          );
         allow delete: if isVerified()
           && isValidId(chatId)
           && isValidId(messageId)

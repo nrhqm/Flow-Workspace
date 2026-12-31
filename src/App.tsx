@@ -60,10 +60,14 @@ import {
   applyCommunityMemberAction,
   applyLeaveCommunity,
   canDeleteTask,
+  canEditChatMessage,
+  canManageCommunity,
   canViewDirectoryMember,
   computeExpiryIso,
   DEFAULT_DIVISIONS,
   getTodayIso,
+  getUnreadCountForUser,
+  isMemberOnline,
   isThreadVisibleToUser,
   makeContactRequestId,
   makeDirectChatId,
@@ -486,7 +490,9 @@ function FlowWorkspaceApp() {
       const thread = threadsRef.current.find((t) => t.id === chatId);
       const otherUid = thread?.memberIds.find((id) => id !== currentProfile.uid);
       const otherMember = otherUid ? directoryMapRef.current.get(otherUid) : undefined;
-      const initialStatus = otherMember && !otherMember.online ? 'sent' : 'delivered';
+      const initialStatus = otherMember && !isMemberOnline(otherMember) ? 'sent' : 'delivered';
+      const nextUnreadCount =
+        thread?.lastMessageSenderId === currentProfile.uid ? (thread?.unreadCount ?? 0) + 1 : 1;
 
       const newMsg: ChatMessage = {
         id: msgId,
@@ -931,12 +937,7 @@ function FlowWorkspaceApp() {
     if (!authReady || !activeUid || !profile || needsOnboarding || needsEmailVerification) return;
 
     const markPresence = (online: boolean) => {
-      const nowLabel = online
-        ? 'Online'
-        : `Last seen today at ${new Date().toLocaleTimeString('en-GB', {
-            hour: '2-digit',
-            minute: '2-digit',
-          })}`;
+      const nowLabel = online ? 'Online' : new Date().toISOString();
       void setDoc(
         doc(db, 'directory', activeUid),
         {
@@ -946,6 +947,8 @@ function FlowWorkspaceApp() {
           company: (profile.company || '').slice(0, 100),
           jobTitle: (profile.jobTitle || 'Workspace Member').slice(0, 80),
           photoUrl: (profile.photoUrl || '').slice(0, 200000),
+          visibility: profile.visibility === 'private' ? 'private' : 'public',
+          allowedViewerIds: profile.visibility === 'private' ? profile.allowedViewerIds || [] : [],
           online,
           lastSeen: nowLabel,
           updatedAt: serverTimestamp(),
@@ -954,16 +957,30 @@ function FlowWorkspaceApp() {
       ).catch(() => {});
     };
 
-    markPresence(true);
+    markPresence(document.visibilityState === 'visible');
+    const heartbeatId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        markPresence(true);
+      }
+    }, 60_000);
     const onVisibility = () => {
       markPresence(document.visibilityState === 'visible');
     };
+    const onFocus = () => markPresence(true);
+    const onBlur = () => markPresence(false);
     const onPageHide = () => markPresence(false);
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onPageHide);
     return () => {
+      window.clearInterval(heartbeatId);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onPageHide);
     };
   }, [authReady, activeUid, profile, needsOnboarding, needsEmailVerification]);
 
@@ -983,6 +1000,7 @@ function FlowWorkspaceApp() {
             ...raw,
             id: docSnap.id,
             createdAt: toIsoString(raw.createdAt),
+            ...(raw.editedAt ? { editedAt: toIsoString(raw.editedAt) } : {}),
           };
           list.push(msg);
           if (msg.senderId !== activeUid && !msg.readBy?.includes(activeUid)) {
@@ -1007,6 +1025,9 @@ function FlowWorkspaceApp() {
             unreadCount: 0,
             updatedAt: serverTimestamp(),
           });
+          setThreads((prev) =>
+            prev.map((t) => (t.id === activeChatId ? { ...t, unreadCount: 0 } : t))
+          );
           void batch.commit().catch(() => {});
         }
       },
@@ -2032,7 +2053,9 @@ function FlowWorkspaceApp() {
     const thread = threads.find((t) => t.id === payload.chatId);
     const otherUid = thread?.memberIds.find((id) => id !== profile.uid);
     const otherMember = directory.find((m) => m.uid === otherUid);
-    const initialStatus = otherMember && !otherMember.online ? 'sent' : 'delivered';
+    const initialStatus = otherMember && !isMemberOnline(otherMember) ? 'sent' : 'delivered';
+    const nextUnreadCount =
+      thread?.lastMessageSenderId === profile.uid ? (thread?.unreadCount ?? 0) + 1 : 1;
 
     const cleanAttachment = payload.attachment
       ? (sanitizeOptional(payload.attachment as unknown as Record<string, unknown>) as unknown as ChatAttachment)
@@ -2085,7 +2108,7 @@ function FlowWorkspaceApp() {
           lastMessageSenderId: profile.uid,
           lastMessageStatus: initialStatus,
           lastMessageAt: nowIso,
-          unreadCount: (thread?.unreadCount ?? 0) + 1,
+          unreadCount: nextUnreadCount,
           updatedAt: serverTimestamp(),
         });
         await batch.commit();
@@ -2322,6 +2345,94 @@ function FlowWorkspaceApp() {
     );
   };
 
+  const handleEditMessage = async (
+    chatId: string,
+    messageId: string,
+    nextText: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!profile || !firebaseUser) {
+      return { ok: false, error: 'You must be signed in to edit messages.' };
+    }
+    const trimmed = nextText.trim();
+    if (!trimmed) {
+      return { ok: false, error: 'Message cannot be empty.' };
+    }
+    const existingList = messagesByChat[chatId] || [];
+    const targetMsg = existingList.find((m) => m.id === messageId);
+    if (!targetMsg) {
+      return { ok: false, error: 'Message not found.' };
+    }
+    if (!canEditChatMessage(targetMsg, profile.uid)) {
+      return { ok: false, error: 'Messages can only be edited within 1 minute of sending.' };
+    }
+
+    const editedIso = new Date().toISOString();
+    const isLatest = existingList[existingList.length - 1]?.id === messageId;
+
+    setMessagesByChat((prev) => ({
+      ...prev,
+      [chatId]: (prev[chatId] || []).map((m) =>
+        m.id === messageId ? { ...m, text: trimmed, editedAt: editedIso } : m
+      ),
+    }));
+    if (isLatest) {
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.id === chatId ? { ...t, lastMessageText: trimmed.slice(0, 290) } : t
+        )
+      );
+    }
+
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'chats', chatId, 'messages', messageId), {
+        text: trimmed.slice(0, 1500),
+        editedAt: editedIso,
+      });
+      if (isLatest) {
+        batch.update(doc(db, 'chats', chatId), {
+          lastMessageText: trimmed.slice(0, 290),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      return { ok: true };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `chats/${chatId}/messages/${messageId}`);
+      return { ok: false, error: 'Editing is only allowed within 1 minute of sending.' };
+    }
+  };
+
+  const handleUpdateCommunityDescription = async (
+    chatId: string,
+    description: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!profile || !firebaseUser) {
+      return { ok: false, error: 'You must be signed in.' };
+    }
+    const target = threads.find((t) => t.id === chatId);
+    if (!target || target.type !== 'community') {
+      return { ok: false, error: 'Community not found.' };
+    }
+    if (!canManageCommunity(target, profile.uid)) {
+      return { ok: false, error: 'Only community admins can edit the description.' };
+    }
+    const cleaned = description.trim().slice(0, 400);
+    setThreads((prev) =>
+      prev.map((t) => (t.id === chatId ? { ...t, description: cleaned } : t))
+    );
+    try {
+      await updateDoc(doc(db, 'chats', chatId), {
+        description: cleaned,
+        updatedAt: serverTimestamp(),
+      });
+      return { ok: true };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `chats/${chatId}`);
+      return { ok: false, error: 'Failed to update description.' };
+    }
+  };
+
   const handleMarkChatRead = useCallback(
     (chatId: string) => {
       const target = threads.find((t) => t.id === chatId);
@@ -2379,7 +2490,7 @@ function FlowWorkspaceApp() {
     () =>
       visibleThreads
         .filter((t) => !t.archivedBy.includes(profile?.uid || ''))
-        .reduce((acc, t) => acc + (t.unreadCount || 0), 0),
+        .reduce((acc, t) => acc + getUnreadCountForUser(t, profile?.uid || ''), 0),
     [visibleThreads, profile?.uid]
   );
 
@@ -2558,12 +2669,14 @@ function FlowWorkspaceApp() {
             onRespondContactRequest={handleRespondContactRequest}
             onCreateCommunity={handleCreateCommunity}
             onSendMessage={handleSendMessage}
+            onEditMessage={handleEditMessage}
             onToggleArchiveChat={handleToggleArchiveChat}
             onToggleMuteChat={handleToggleMuteChat}
             onDeleteChat={handleDeleteChat}
             onCommunityMemberAction={handleCommunityMemberAction}
             onLeaveCommunity={handleLeaveCommunity}
             onAddCommunityMember={handleAddCommunityMember}
+            onUpdateCommunityDescription={handleUpdateCommunityDescription}
             onMarkChatRead={handleMarkChatRead}
             onActiveChatChange={setActiveChatId}
             externalSelectChatId={pendingOpenChatId}
