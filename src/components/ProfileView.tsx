@@ -10,12 +10,19 @@ import {
   Menu,
   Pencil,
   Search,
+  X,
 } from 'lucide-react';
 import type { AccountVisibility, DirectoryMember, UserProfile } from '../types/workspace';
 import { convertImageFileToWebp } from '../utils/mediaUtils';
 import { validateAndSanitizeUpload } from '../utils/security';
-import { PATTERNS, validateOnboardingForm } from '../utils/workspaceLogic';
+import {
+  generateOtpCode,
+  PATTERNS,
+  validateOnboardingForm,
+  verifyOtpCode,
+} from '../utils/workspaceLogic';
 import { Avatar } from './Avatar';
+import { ModalPortal } from './ModalPortal';
 
 interface ProfileViewProps {
   profile: UserProfile;
@@ -27,6 +34,7 @@ interface ProfileViewProps {
   }) => Promise<{ ok: boolean; message: string }>;
   onSendResetEmail: () => Promise<{ ok: boolean; message: string }>;
   onLogout: () => Promise<void>;
+  onDeleteAccount: () => Promise<{ ok: boolean; error?: string }>;
   onOpenNav: () => void;
   registerOverlayBackHandler?: (handler: (() => boolean) | null) => void;
 }
@@ -38,6 +46,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onUpdateCredentials,
   onSendResetEmail,
   onLogout,
+  onDeleteAccount,
   onOpenNav,
   registerOverlayBackHandler,
 }) => {
@@ -74,6 +83,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [privacySaving, setPrivacySaving] = useState(false);
   const [privacyNotice, setPrivacyNotice] = useState('');
 
+  // Delete Account OTP modal state
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteOtpExpected, setDeleteOtpExpected] = useState('');
+  const [deleteOtpInput, setDeleteOtpInput] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
   useEffect(() => {
     setVisibilityDraft(profile.visibility === 'private' ? 'private' : 'public');
     setAllowedDraft(profile.allowedViewerIds || []);
@@ -82,6 +98,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   useEffect(() => {
     if (!registerOverlayBackHandler) return;
     registerOverlayBackHandler(() => {
+      if (deleteModalOpen) {
+        setDeleteModalOpen(false);
+        return true;
+      }
       if (privacyPageOpen) {
         setPrivacyPageOpen(false);
         return true;
@@ -89,7 +109,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       return false;
     });
     return () => registerOverlayBackHandler(null);
-  }, [privacyPageOpen, registerOverlayBackHandler]);
+  }, [deleteModalOpen, privacyPageOpen, registerOverlayBackHandler]);
 
   const privacyCandidates = useMemo(() => {
     const q = privacyFilter.trim().toLowerCase();
@@ -732,8 +752,135 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           >
             Log out
           </button>
+
+          {/* 6. Delete Account card */}
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteOtpExpected(generateOtpCode());
+              setDeleteOtpInput('');
+              setDeleteError('');
+              setDeleteModalOpen(true);
+            }}
+            className="w-full min-h-[52px] bg-white hover:bg-red-50/70 rounded-3xl border border-red-200/80 px-6 py-3.5 text-center text-sm font-bold text-red-600 transition-colors"
+          >
+            Delete Account
+          </button>
         </div>
       </main>
+
+      {/* Delete Account OTP Confirmation Modal */}
+      {deleteModalOpen && (
+        <ModalPortal>
+          <div
+            className="fixed inset-0 h-[100dvh] z-50 bg-white/75 backdrop-blur-md flex items-end sm:items-center justify-center p-4 touch-none animate-overlay-in"
+            onClick={() => !deletingAccount && setDeleteModalOpen(false)}
+          >
+            <form
+              role="dialog"
+              aria-modal="true"
+              aria-label="Delete Account Confirmation"
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!verifyOtpCode(deleteOtpExpected, deleteOtpInput)) {
+                  setDeleteError('Invalid OTP code. Please enter the exact 6-digit code.');
+                  return;
+                }
+                setDeleteError('');
+                setDeletingAccount(true);
+                try {
+                  const res = await onDeleteAccount();
+                  if (!res.ok) {
+                    setDeleteError(res.error || 'Failed to delete account.');
+                  }
+                } finally {
+                  setDeletingAccount(false);
+                }
+              }}
+              className="w-full max-w-sm bg-white border border-slate-200/80 rounded-3xl p-6 shadow-2xl space-y-4 touch-auto overscroll-contain animate-sheet-up"
+            >
+              <div className="flex items-center justify-between">
+                <h4 className="text-base font-bold text-slate-900">Delete Account</h4>
+                <button
+                  type="button"
+                  disabled={deletingAccount}
+                  aria-label="Close delete account modal"
+                  onClick={() => setDeleteModalOpen(false)}
+                  className="w-8 h-8 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-xs text-slate-500 leading-relaxed">
+                This permanently deletes your Flow Workspace profile and removes your account from
+                the directory. Enter the 6-digit OTP code below to continue.
+              </p>
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-500">Verification OTP Code</p>
+                  <p className="text-xl font-extrabold tracking-[0.22em] text-slate-900 tabular-nums mt-0.5">
+                    {deleteOtpExpected}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteOtpExpected(generateOtpCode());
+                    setDeleteOtpInput('');
+                    setDeleteError('');
+                  }}
+                  className="text-xs font-semibold text-[#435DF9] hover:underline"
+                >
+                  New Code
+                </button>
+              </div>
+
+              {deleteError && (
+                <p role="alert" className="text-xs font-medium text-red-600 bg-red-50 px-3.5 py-2 rounded-xl">
+                  {deleteError}
+                </p>
+              )}
+
+              <div>
+                <label htmlFor="delete-otp-input" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Enter 6-Digit OTP
+                </label>
+                <input
+                  id="delete-otp-input"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={deleteOtpInput}
+                  onChange={(e) => setDeleteOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-center text-base font-bold tracking-[0.25em] tabular-nums text-slate-900 focus:bg-white focus:border-red-500"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={deletingAccount}
+                  onClick={() => setDeleteModalOpen(false)}
+                  className="flex-1 min-h-[46px] rounded-2xl border border-slate-200 text-xs font-bold text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={deletingAccount || deleteOtpInput.length !== 6}
+                  className="flex-1 min-h-[46px] rounded-2xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold disabled:opacity-50 transition-colors"
+                >
+                  {deletingAccount ? 'Deleting...' : 'Confirm Delete'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </ModalPortal>
+      )}
     </div>
   );
 };

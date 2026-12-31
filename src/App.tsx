@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
@@ -699,7 +700,7 @@ function FlowWorkspaceApp() {
     const tasksQuery = query(
       collection(db, 'tasks'),
       where('memberIds', 'array-contains', activeUid),
-      limit(60)
+      limit(40)
     );
     const unsubTasks = onSnapshot(
       tasksQuery,
@@ -758,7 +759,7 @@ function FlowWorkspaceApp() {
     const chatsQuery = query(
       collection(db, 'chats'),
       where('memberIds', 'array-contains', activeUid),
-      limit(40)
+      limit(30)
     );
     const unsubChats = onSnapshot(
       chatsQuery,
@@ -819,7 +820,7 @@ function FlowWorkspaceApp() {
       }
     );
 
-    const directoryQuery = query(collection(db, 'directory'), limit(500));
+    const directoryQuery = query(collection(db, 'directory'), limit(200));
     const unsubDirectory = onSnapshot(
       directoryQuery,
       (snap) => {
@@ -932,7 +933,7 @@ function FlowWorkspaceApp() {
     };
   }, [authReady, activeUid, needsOnboarding, needsEmailVerification, showForegroundBanner]);
 
-  // Real-time online presence heartbeat across devices (auto-creates directory doc if missing)
+  // Presence is only triggered while the user is inside the Messages tab to conserve Spark quota
   useEffect(() => {
     if (!authReady || !activeUid || !profile || needsOnboarding || needsEmailVerification) return;
 
@@ -957,38 +958,37 @@ function FlowWorkspaceApp() {
       ).catch(() => {});
     };
 
+    if (activeView !== 'messages') {
+      markPresence(false);
+      return;
+    }
+
     markPresence(document.visibilityState === 'visible');
     const heartbeatId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         markPresence(true);
       }
-    }, 60_000);
+    }, 180_000);
     const onVisibility = () => {
       markPresence(document.visibilityState === 'visible');
     };
-    const onFocus = () => markPresence(true);
-    const onBlur = () => markPresence(false);
     const onPageHide = () => markPresence(false);
     document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('focus', onFocus);
-    window.addEventListener('blur', onBlur);
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('beforeunload', onPageHide);
     return () => {
       window.clearInterval(heartbeatId);
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('focus', onFocus);
-      window.removeEventListener('blur', onBlur);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('beforeunload', onPageHide);
     };
-  }, [authReady, activeUid, profile, needsOnboarding, needsEmailVerification]);
+  }, [authReady, activeUid, profile, activeView, needsOnboarding, needsEmailVerification]);
 
   // Real-time messages subcollection listener for currently open chat room
   useEffect(() => {
     if (!authReady || !activeUid || needsOnboarding || needsEmailVerification || !activeChatId) return;
 
-    const msgsQuery = query(collection(db, 'chats', activeChatId, 'messages'), limit(150));
+    const msgsQuery = query(collection(db, 'chats', activeChatId, 'messages'), limit(60));
     const unsub = onSnapshot(
       msgsQuery,
       (snap) => {
@@ -1015,7 +1015,7 @@ function FlowWorkspaceApp() {
 
         if (toMarkRead.length > 0) {
           const batch = writeBatch(db);
-          for (const unreadMsg of toMarkRead.slice(0, 20)) {
+          for (const unreadMsg of toMarkRead.slice(0, 8)) {
             batch.update(doc(db, 'chats', activeChatId, 'messages', unreadMsg.id), {
               status: 'read',
               readBy: arrayUnion(activeUid),
@@ -1039,20 +1039,11 @@ function FlowWorkspaceApp() {
     return unsub;
   }, [authReady, activeUid, needsOnboarding, needsEmailVerification, activeChatId]);
 
-  // Real-time task notes subcollection listener for open task detail, today's tasks & selected date tasks
-  const syncedNoteTaskIds = useMemo(() => {
-    const ids = new Set<string>();
-    const todayIso = getTodayIso();
-    if (selectedTaskDetailId) {
-      ids.add(selectedTaskDetailId);
-    }
-    for (const task of tasks) {
-      if ((task.date === selectedDate || task.date === todayIso || task.status === 'open') && ids.size < 15) {
-        ids.add(task.id);
-      }
-    }
-    return Array.from(ids);
-  }, [selectedTaskDetailId, tasks, selectedDate]);
+  // Real-time task notes listener only while TaskDetailModal is open (conserves Firestore reads)
+  const syncedNoteTaskIds = useMemo(
+    () => (selectedTaskDetailId ? [selectedTaskDetailId] : []),
+    [selectedTaskDetailId]
+  );
 
   useEffect(() => {
     if (
@@ -1576,6 +1567,58 @@ function FlowWorkspaceApp() {
     setConnectedUids([]);
     navHistoryRef.current = ['schedule'];
     setActiveView('schedule');
+  };
+
+  const handleDeleteAccount = async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!firebaseUser) {
+      return { ok: false, error: 'No active session found.' };
+    }
+    const uid = firebaseUser.uid;
+    try {
+      clearAndroidDailyTaskWidget();
+      await clearAllScheduledReminders(uid);
+
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'directory', uid));
+      batch.delete(doc(db, 'users', uid));
+      await batch.commit().catch(() => {});
+      await deleteDoc(doc(db, 'userFcmTokens', uid)).catch(() => {});
+
+      try {
+        await deleteUser(firebaseUser);
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'auth/requires-recent-login') {
+          await reauthenticateWithPopup(firebaseUser, googleProvider);
+          await deleteUser(firebaseUser);
+        } else {
+          throw err;
+        }
+      }
+
+      setProfile(null);
+      setNeedsOnboarding(false);
+      setNeedsEmailVerification(false);
+      setAuthError(null);
+      setForegroundBanner(null);
+      setPendingOpenChatId(null);
+      setSelectedTaskDetailId(null);
+      setActiveChatId(null);
+      setTasks([]);
+      setNotesByTask({});
+      setThreads([]);
+      setMessagesByChat({});
+      setDirectory([]);
+      setContacts([]);
+      setContactRequests([]);
+      setConnectedUids([]);
+      navHistoryRef.current = ['schedule'];
+      setActiveView('schedule');
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete account.';
+      return { ok: false, error: msg };
+    }
   };
 
   const handleCreateTask = async (taskData: {
@@ -2693,6 +2736,7 @@ function FlowWorkspaceApp() {
             onUpdateCredentials={handleUpdateCredentials}
             onSendResetEmail={handleSendResetEmail}
             onLogout={handleLogout}
+            onDeleteAccount={handleDeleteAccount}
             onOpenNav={() => setMobileNavOpen(true)}
             registerOverlayBackHandler={registerOverlayBackHandler}
           />
